@@ -7,7 +7,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>
-    <InvariantGlobalization>true</InvariantGlobalization>
     <!-- This repository uses Git's SHA-256 object format. The SDK's built-in SourceLink
          only accepts 40-character SHA-1 commit ids and fails the build, so it is off.
          See docs/DECISIONS.md (ADR-0005). -->

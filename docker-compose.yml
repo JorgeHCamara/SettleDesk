@@ -1,0 +1,143 @@
+# SettleDesk local stack. One command: docker compose up --build
+# Needs a .env file (copy .env.example) with LOCALSTACK_AUTH_TOKEN and SA_PASSWORD.
+name: settledesk
+
+x-api-environment: &api-environment
+  ASPNETCORE_ENVIRONMENT: Development
+  Database__Provider: ${DATABASE_PROVIDER:-SqlServer}
+  # The sa login is a local-only shortcut. SA_PASSWORD must not contain ';'.
+  Database__ConnectionString: "Server=sqlserver,1433;Database=SettleDesk;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env (see .env.example)};Encrypt=True;TrustServerCertificate=True"
+  # Optional. Empty means the API generates a random development key at startup.
+  Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
+
+services:
+  traefik:
+    image: traefik:v3.8.1
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    ports:
+      - "80:80"
+    volumes:
+      - ./infra/local/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./infra/local/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    image: settledesk/web:local
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: src/SettleDesk.Api/Dockerfile
+    image: settledesk/api:local
+    environment:
+      <<: *api-environment
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  # One-shot: applies EF Core migrations and loads the demo data, then exits.
+  db-migrate:
+    image: settledesk/api:local
+    build:
+      context: .
+      dockerfile: src/SettleDesk.Api/Dockerfile
+    command: ["--migrate"]
+    environment:
+      <<: *api-environment
+      Seed__Enabled: "true"
+      # Password shared by the five demo users. Invented data only.
+      Seed__UserPassword: ${SEED_USER_PASSWORD:-SettleDesk-Demo-2026!}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    restart: "no"
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-24.04
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in .env (see .env.example)}
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    mem_limit: 2g
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q 'SELECT 1' > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  localstack:
+    image: localstack/localstack:2026.11.2
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:?Set LOCALSTACK_AUTH_TOKEN in .env (free Hobby plan, see .env.example)}
+      AWS_DEFAULT_REGION: ${AWS_REGION:-ca-central-1}
+      DEBUG: "0"
+    ports:
+      - "127.0.0.1:4566:4566"
+    volumes:
+      # Lets LocalStack start Lambda containers on the host Docker engine.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - localstack-data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # One-shot: creates the local AWS resources in LocalStack, then exits.
+  bootstrap:
+    image: amazon/aws-cli:2.43.5
+    entrypoint: ["/bin/sh", "/bootstrap/bootstrap.sh"]
+    environment:
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_DEFAULT_REGION: ${AWS_REGION:-ca-central-1}
+      # LocalStack accepts any credentials. These are not real keys.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      DOCUMENTS_BUCKET: settledesk-documents
+    volumes:
+      - ./infra/local/bootstrap:/bootstrap:ro
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  sqlserver-data:
+  localstack-data:

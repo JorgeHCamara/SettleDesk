@@ -1,0 +1,22 @@
+.contracts {
+  margin: 0 auto;
+  max-width: 80rem;
+  padding: 1rem;
+}
+
+h1 {
+  font: var(--mat-sys-headline-small);
+}
+
+.contracts__scroll {
+  overflow-x: auto;
+}
+
+.contracts__message {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.numeric {
+  text-align: right;
+  white-space: nowrap;
+}

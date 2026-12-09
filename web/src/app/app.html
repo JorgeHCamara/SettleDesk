@@ -1,6 +1,10 @@
-<main class="shell">
-  <h1>{{ title() }}</h1>
-  <p>Trade settlement and document reconciliation desk.</p>
-</main>
+@if (user(); as current) {
+  <mat-toolbar class="shell">
+    <a class="shell__brand" routerLink="/contracts">SettleDesk</a>
+    <span class="shell__spacer"></span>
+    <span class="shell__user">{{ current.displayName }} · {{ current.role }}</span>
+    <button matButton type="button" (click)="signOut()">Sign out</button>
+  </mat-toolbar>
+}
 
 <router-outlet />
