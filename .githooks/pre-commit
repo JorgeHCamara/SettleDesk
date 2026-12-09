@@ -1,0 +1,17 @@
+#!/bin/sh
+# Pre-commit secret scan. Enable once per clone with: make hooks
+# Uses a local gitleaks binary when present, otherwise the pinned container image.
+set -e
+
+GITLEAKS_IMAGE="ghcr.io/gitleaks/gitleaks:v8.30.1"
+ROOT="$(git rev-parse --show-toplevel)"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner --config "$ROOT/.gitleaks.toml" "$ROOT"
+elif command -v docker >/dev/null 2>&1; then
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT:/repo" "$GITLEAKS_IMAGE" \
+    git --pre-commit --staged --redact --no-banner --config /repo/.gitleaks.toml /repo
+else
+  echo "pre-commit: neither gitleaks nor docker found, cannot scan for secrets." >&2
+  exit 1
+fi
