@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SettleDesk.Api/SettleDesk.Api.csproj" />
+    <Project Path="src/SettleDesk.Application/SettleDesk.Application.csproj" />
+    <Project Path="src/SettleDesk.Contracts/SettleDesk.Contracts.csproj" />
+    <Project Path="src/SettleDesk.Domain/SettleDesk.Domain.csproj" />
+    <Project Path="src/SettleDesk.FailureInjector/SettleDesk.FailureInjector.csproj" />
+    <Project Path="src/SettleDesk.Infrastructure/SettleDesk.Infrastructure.csproj" />
+    <Project Path="src/SettleDesk.OpsExporter/SettleDesk.OpsExporter.csproj" />
+    <Project Path="src/SettleDesk.Workers.Extract/SettleDesk.Workers.Extract.csproj" />
+    <Project Path="src/SettleDesk.Workers.Match/SettleDesk.Workers.Match.csproj" />
+    <Project Path="src/SettleDesk.Workers.Reconcile/SettleDesk.Workers.Reconcile.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SettleDesk.Application.Tests/SettleDesk.Application.Tests.csproj" />
+    <Project Path="tests/SettleDesk.Domain.Tests/SettleDesk.Domain.Tests.csproj" />
+    <Project Path="tests/SettleDesk.Integration.Tests/SettleDesk.Integration.Tests.csproj" />
+  </Folder>
+</Solution>

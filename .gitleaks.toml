@@ -1,0 +1,11 @@
+# gitleaks configuration for SettleDesk.
+# Starts from the built-in rule set and adds only narrowly scoped allowlists.
+title = "SettleDesk gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented local-only dev default for SQL Server in .env.example (not a real secret)"
+paths = ['''^\.env\.example$''']
+regexes = ['''SettleDesk_Local_Dev_2026!''']

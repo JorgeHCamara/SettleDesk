@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="FluentAssertions" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SettleDesk.Api\SettleDesk.Api.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Infrastructure\SettleDesk.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Application\SettleDesk.Application.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Domain\SettleDesk.Domain.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Contracts\SettleDesk.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Workers.Extract\SettleDesk.Workers.Extract.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Workers.Match\SettleDesk.Workers.Match.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.Workers.Reconcile\SettleDesk.Workers.Reconcile.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.OpsExporter\SettleDesk.OpsExporter.csproj" />
+    <ProjectReference Include="..\..\src\SettleDesk.FailureInjector\SettleDesk.FailureInjector.csproj" />
+  </ItemGroup>
+</Project>

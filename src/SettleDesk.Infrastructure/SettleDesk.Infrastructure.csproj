@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\SettleDesk.Application\SettleDesk.Application.csproj" />
+    <ProjectReference Include="..\SettleDesk.Domain\SettleDesk.Domain.csproj" />
+    <ProjectReference Include="..\SettleDesk.Contracts\SettleDesk.Contracts.csproj" />
+  </ItemGroup>
+</Project>
