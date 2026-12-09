@@ -4,7 +4,7 @@
 
 | Phase | Scope | Status | Issue | PR |
 | --- | --- | --- | --- | --- |
-| 0 | Foundations | Built, PR pending review | none (first phase) | branch `phase-0-foundations` |
+| 0 | Foundations | PR open, awaiting review | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
 | 1 | Local compose skeleton running | Not started | | |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Not started | | |
 | 3 | Extraction providers, matching, ledger and idempotency | Not started | | |
@@ -42,7 +42,7 @@ Node (22.22.2) is one patch below what Angular 22.3 requires.
 | `dotnet test` | Passed, 5 of 5 |
 | `ng build` | Passed |
 | `ng test --watch=false` | Passed, 2 of 2 |
-| `gitleaks detect` | See the PR body for the output of the run on the committed branch |
+| `gitleaks detect` | Passed, 2 commits scanned, no leaks found |
 
 **Decisions made:** ADR-0001 to ADR-0008 in `docs/DECISIONS.md`.
 
