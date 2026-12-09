@@ -5,7 +5,7 @@
 | Phase | Scope | Status | Issue | PR |
 | --- | --- | --- | --- | --- |
 | 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
-| 1 | Local compose skeleton running | PR open, awaiting review | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | branch `phase-1-compose-skeleton` |
+| 1 | Local compose skeleton running | PR open, awaiting review | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Not started | | |
 | 3 | Extraction providers, matching, ledger and idempotency | Not started | | |
 | 4 | Observability | Not started | | |
