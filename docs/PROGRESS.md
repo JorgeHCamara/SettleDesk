@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
-| 2 | Upload pipeline with S3, SQS, DLQ and Lambda | In progress, PR open | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | PRLINK |
+| 2 | Upload pipeline with S3, SQS, DLQ and Lambda | In progress, PR open | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
 | 3 | Extraction providers, matching, ledger and idempotency | Not started | | |
 | 4 | Observability | Not started | | |
 | 5 | Production support lab | Not started | | |
@@ -146,7 +146,7 @@ throwaway script standing in for the event source mapping. Neither is in the rep
 | Three CTR-1042 documents through the API | `RECEIVED`, then `EXTRACTED` within 10 s: BL-20417, INV-8841 with CAD 48,250.00, PL-5530, each 400 bags; one message per extracted document on `match-queue` |
 | Upload page in the browser (invoice) | Received, then Extracted, showing "INV-8841 · CAD 48,250.00 · 400 bags"; the review page shows the fields and both attempts |
 | Corrupt PDF | Three receives, all failed (01:49:21, 01:50:22, 01:51:34 UTC), status `NEEDS_ATTENTION` with the three attempts in the ledger, then one message in `ingest-dlq` and none left on `ingest-queue`; the Upload page shows "Needs attention" |
-| gitleaks | GITLEAKS |
+| gitleaks | Passed, 9 commits scanned, no leaks found |
 
 **Not verified**
 
