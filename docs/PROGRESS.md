@@ -7,7 +7,7 @@
 | 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
-| 3 | Extraction providers, matching, ledger and idempotency | In progress | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | PR to follow |
+| 3 | Extraction providers, matching, ledger and idempotency | In progress, PR open | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
 | 4 | Observability | Not started | | |
 | 5 | Production support lab | Not started | | |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
