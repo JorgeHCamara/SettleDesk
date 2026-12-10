@@ -80,5 +80,6 @@ var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
 api.MapTradeEndpoints();
 api.MapSubmissionEndpoints();
+api.MapSettlementEndpoints();
 
 app.Run();

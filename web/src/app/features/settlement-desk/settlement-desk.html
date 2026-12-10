@@ -1,0 +1,137 @@
+<section class="desk" aria-labelledby="desk-heading">
+  <h1 id="desk-heading">Settlement desk</h1>
+  <p class="desk__status" role="status" aria-live="polite">{{ announcement() }}</p>
+
+  @switch (state()) {
+    @case ('loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading the settlement queue" />
+    }
+    @case ('forbidden') {
+      <p class="desk__message" role="alert">The settlement desk is for analysts. Sign in as an analyst to work the queue.</p>
+    }
+    @case ('error') {
+      <div class="desk__message" role="alert">
+        <p>The settlement queue could not be loaded.</p>
+        <button matButton="outlined" type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (actionError(); as message) {
+        <p class="desk__error" role="alert">{{ message }}</p>
+      }
+
+      <h2 id="held-heading">Held invoices ({{ queue().held.length }})</h2>
+      @if (queue().held.length === 0) {
+        <p class="desk__message">No invoice is held. Nothing needs a decision.</p>
+      } @else {
+        <ul class="desk__list" aria-labelledby="held-heading">
+          @for (invoice of queue().held; track invoice.id) {
+            <li>
+              <mat-card class="invoice" appearance="outlined">
+                <mat-card-header>
+                  <mat-card-title><h3 class="invoice__title">{{ invoice.reference }}</h3></mat-card-title>
+                  <mat-card-subtitle>{{ invoice.issuerName }}</mat-card-subtitle>
+                </mat-card-header>
+                <mat-card-content>
+                  <ng-container *ngTemplateOutlet="facts; context: { $implicit: invoice }" />
+
+                  <ul class="invoice__discrepancies" [attr.aria-label]="'Discrepancies on ' + invoice.reference">
+                    @for (discrepancy of invoice.discrepancies; track discrepancy.id) {
+                      <li class="discrepancy" [class.discrepancy--resolved]="discrepancy.status === 'Resolved'">
+                        <p class="discrepancy__type">
+                          {{ typeLabel(discrepancy.type) }}
+                          <span class="discrepancy__state">· {{ discrepancy.status }}</span>
+                        </p>
+                        <p>{{ discrepancy.detail }}</p>
+                        <dl class="discrepancy__values">
+                          <div><dt>Expected</dt><dd>{{ discrepancy.expected }}</dd></div>
+                          <div><dt>Invoiced</dt><dd>{{ discrepancy.actual }}</dd></div>
+                        </dl>
+
+                        @if (discrepancy.status === 'Open') {
+                          <mat-form-field appearance="outline" class="discrepancy__note">
+                            <mat-label>Resolution note for {{ typeLabel(discrepancy.type) }} on {{ invoice.reference }}</mat-label>
+                            <textarea
+                              matInput
+                              rows="2"
+                              maxlength="1000"
+                              [value]="note(discrepancy)"
+                              (input)="setNote(discrepancy, $event)"
+                            ></textarea>
+                            <mat-hint>Required. Say how this was settled with the counterparty.</mat-hint>
+                          </mat-form-field>
+                          <button
+                            matButton="outlined"
+                            type="button"
+                            [disabled]="note(discrepancy).trim().length === 0 || busy() !== null"
+                            (click)="resolve(invoice, discrepancy)"
+                          >
+                            Resolve
+                          </button>
+                        } @else {
+                          <p class="discrepancy__resolution">
+                            “{{ discrepancy.resolutionNote }}” — {{ discrepancy.resolvedBy }},
+                            {{ discrepancy.resolvedAt | date: 'yyyy-MM-dd HH:mm' }}
+                          </p>
+                        }
+                      </li>
+                    }
+                  </ul>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button
+                    matButton="filled"
+                    type="button"
+                    [disabled]="hasOpen(invoice) || busy() !== null"
+                    [attr.aria-describedby]="hasOpen(invoice) ? 'release-hint-' + invoice.id : null"
+                    (click)="release(invoice)"
+                  >
+                    Release {{ invoice.reference }}
+                  </button>
+                  @if (hasOpen(invoice)) {
+                    <span class="invoice__hint" [id]="'release-hint-' + invoice.id">Resolve every discrepancy before releasing.</span>
+                  }
+                </mat-card-actions>
+              </mat-card>
+            </li>
+          }
+        </ul>
+      }
+
+      <h2 id="proposed-heading">Matched, ready to release ({{ queue().proposed.length }})</h2>
+      @if (queue().proposed.length === 0) {
+        <p class="desk__message">No matched invoice is waiting for release.</p>
+      } @else {
+        <ul class="desk__list" aria-labelledby="proposed-heading">
+          @for (invoice of queue().proposed; track invoice.id) {
+            <li>
+              <mat-card class="invoice" appearance="outlined">
+                <mat-card-header>
+                  <mat-card-title><h3 class="invoice__title">{{ invoice.reference }}</h3></mat-card-title>
+                  <mat-card-subtitle>{{ invoice.issuerName }}</mat-card-subtitle>
+                </mat-card-header>
+                <mat-card-content>
+                  <ng-container *ngTemplateOutlet="facts; context: { $implicit: invoice }" />
+                </mat-card-content>
+                <mat-card-actions>
+                  <button matButton="filled" type="button" [disabled]="busy() !== null" (click)="release(invoice)">
+                    Release {{ invoice.reference }}
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>
+
+<ng-template #facts let-invoice>
+  <dl class="invoice__facts">
+    <div><dt>Contract</dt><dd>{{ invoice.contractReference ?? 'Not found' }}</dd></div>
+    <div><dt>Amount</dt><dd>{{ invoice.amount | currency: invoice.currency : 'code' : '1.2-2' }}</dd></div>
+    <div><dt>Quantity</dt><dd>{{ invoice.quantity | number: '1.0-4' }} {{ invoice.quantityUnit }}</dd></div>
+    <div><dt>Document</dt><dd><a [routerLink]="['/documents', invoice.documentId]">Open the invoice document</a></dd></div>
+  </dl>
+</ng-template>

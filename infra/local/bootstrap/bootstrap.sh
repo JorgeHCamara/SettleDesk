@@ -3,8 +3,8 @@
 # every step checks for the resource first or uses a call that is idempotent.
 #
 # Creates: the documents bucket, ingest-queue and match-queue with their dead-letter
-# queues, the DynamoDB tables, the extract Lambda with its SQS event source mapping,
-# and the S3 notification that sends incoming/ uploads to ingest-queue.
+# queues, the DynamoDB tables, the extract and match Lambdas with their SQS event source
+# mappings, and the S3 notification that sends incoming/ uploads to ingest-queue.
 # The state machine and the schedule are added in later phases.
 set -eu
 
@@ -14,11 +14,18 @@ IDEMPOTENCY_TABLE="${IDEMPOTENCY_TABLE:-settledesk-idempotency}"
 EVENTS_TABLE="${EVENTS_TABLE:-settledesk-events}"
 MAX_RECEIVE_COUNT="${MAX_RECEIVE_COUNT:-3}"
 LAMBDA_TIMEOUT_SECONDS="${LAMBDA_TIMEOUT_SECONDS:-10}"
-# SQS guidance for Lambda: visibility timeout of at least six times the function timeout.
-VISIBILITY_TIMEOUT_SECONDS=$((LAMBDA_TIMEOUT_SECONDS * 6 + 5))
+# The match Lambda opens a database connection on a cold start, so it gets longer.
+MATCH_LAMBDA_TIMEOUT_SECONDS="${MATCH_LAMBDA_TIMEOUT_SECONDS:-30}"
 EXTRACT_FUNCTION="${EXTRACT_FUNCTION:-settledesk-extract}"
 EXTRACT_PACKAGE="${EXTRACT_PACKAGE:-/lambda/extract.zip}"
+MATCH_FUNCTION="${MATCH_FUNCTION:-settledesk-match}"
+MATCH_PACKAGE="${MATCH_PACKAGE:-/lambda/match.zip}"
 EXTRACTION_PROVIDER="${EXTRACTION_PROVIDER:-Deterministic}"
+ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
+ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-haiku-5-5}"
+DATABASE_PROVIDER="${DATABASE_PROVIDER:-SqlServer}"
+MATCHING_TOLERANCE_PERCENT="${MATCHING_TOLERANCE_PERCENT:-0.5}"
+: "${DATABASE_CONNECTION_STRING:?Set DATABASE_CONNECTION_STRING (the match Lambda writes invoices to the database)}"
 # LocalStack does not check IAM. The role only has to look like an ARN.
 LAMBDA_ROLE="arn:aws:iam::000000000000:role/settledesk-lambda"
 
@@ -29,14 +36,21 @@ queue_arn() {
     --query 'Attributes.QueueArn' --output text
 }
 
-# ensure_queue_pair <queue> <dead-letter queue>: prints the queue URL.
+# json_string <value>: the value as a JSON string literal.
+json_string() {
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+# ensure_queue_pair <queue> <dead-letter queue> <function timeout>: prints the queue URL.
+# SQS guidance for Lambda: visibility timeout of at least six times the function timeout.
 ensure_queue_pair() {
+  visibility=$(($3 * 6 + 5))
   dlq_url=$(aws sqs create-queue --queue-name "$2" --query QueueUrl --output text)
   dlq_arn=$(queue_arn "$dlq_url")
   queue_url=$(aws sqs create-queue --queue-name "$1" --query QueueUrl --output text)
   cat > /tmp/queue-attributes.json <<JSON
 {
-  "VisibilityTimeout": "${VISIBILITY_TIMEOUT_SECONDS}",
+  "VisibilityTimeout": "${visibility}",
   "RedrivePolicy": "{\"deadLetterTargetArn\":\"${dlq_arn}\",\"maxReceiveCount\":\"${MAX_RECEIVE_COUNT}\"}"
 }
 JSON
@@ -72,10 +86,11 @@ else
 fi
 
 # 2. Queues. A message goes to the dead-letter queue after MAX_RECEIVE_COUNT receives.
-INGEST_QUEUE_URL=$(ensure_queue_pair ingest-queue ingest-dlq)
-MATCH_QUEUE_URL=$(ensure_queue_pair match-queue match-dlq)
+INGEST_QUEUE_URL=$(ensure_queue_pair ingest-queue ingest-dlq "$LAMBDA_TIMEOUT_SECONDS")
+MATCH_QUEUE_URL=$(ensure_queue_pair match-queue match-dlq "$MATCH_LAMBDA_TIMEOUT_SECONDS")
 INGEST_QUEUE_ARN=$(queue_arn "$INGEST_QUEUE_URL")
-log "queues ready: $INGEST_QUEUE_URL, $MATCH_QUEUE_URL (visibility ${VISIBILITY_TIMEOUT_SECONDS}s, maxReceiveCount ${MAX_RECEIVE_COUNT})"
+MATCH_QUEUE_ARN=$(queue_arn "$MATCH_QUEUE_URL")
+log "queues ready: $INGEST_QUEUE_URL, $MATCH_QUEUE_URL (maxReceiveCount ${MAX_RECEIVE_COUNT})"
 
 # 3. Tables, all on-demand. The idempotency and event items expire through their TTL attribute.
 ensure_table "$LEDGER_TABLE" - \
@@ -88,37 +103,82 @@ ensure_table "$EVENTS_TABLE" expiresAt \
   --attribute-definitions AttributeName=documentId,AttributeType=S AttributeName=occurredAt,AttributeType=S \
   --key-schema AttributeName=documentId,KeyType=HASH AttributeName=occurredAt,KeyType=RANGE
 
-# 4. Extract Lambda. LocalStack gives the function AWS_ENDPOINT_URL, AWS_REGION and credentials.
-LAMBDA_ENVIRONMENT="Variables={Aws__DocumentsBucket=${BUCKET},Aws__LedgerTable=${LEDGER_TABLE},Aws__MatchQueueName=match-queue,Extraction__Provider=${EXTRACTION_PROVIDER},Pipeline__MaxReceiveCount=${MAX_RECEIVE_COUNT}}"
-if aws lambda get-function --function-name "$EXTRACT_FUNCTION" >/dev/null 2>&1; then
-  aws lambda update-function-code --function-name "$EXTRACT_FUNCTION" --zip-file "fileb://${EXTRACT_PACKAGE}" >/dev/null
-  aws lambda wait function-updated-v2 --function-name "$EXTRACT_FUNCTION"
-  aws lambda update-function-configuration --function-name "$EXTRACT_FUNCTION" \
-    --timeout "$LAMBDA_TIMEOUT_SECONDS" --environment "$LAMBDA_ENVIRONMENT" >/dev/null
-  aws lambda wait function-updated-v2 --function-name "$EXTRACT_FUNCTION"
-  log "updated function $EXTRACT_FUNCTION"
-else
-  aws lambda create-function --function-name "$EXTRACT_FUNCTION" \
-    --runtime dotnet10 --architectures x86_64 \
-    --handler "SettleDesk.Workers.Extract::SettleDesk.Workers.Extract.Function::HandleAsync" \
-    --zip-file "fileb://${EXTRACT_PACKAGE}" \
-    --role "$LAMBDA_ROLE" --timeout "$LAMBDA_TIMEOUT_SECONDS" --memory-size 512 \
-    --environment "$LAMBDA_ENVIRONMENT" >/dev/null
-  aws lambda wait function-active-v2 --function-name "$EXTRACT_FUNCTION"
-  log "created function $EXTRACT_FUNCTION"
-fi
+# ensure_function <name> <handler> <package> <timeout> <environment file>
+ensure_function() {
+  if aws lambda get-function --function-name "$1" >/dev/null 2>&1; then
+    aws lambda update-function-code --function-name "$1" --zip-file "fileb://$3" >/dev/null
+    aws lambda wait function-updated-v2 --function-name "$1"
+    aws lambda update-function-configuration --function-name "$1" \
+      --timeout "$4" --environment "file://$5" >/dev/null
+    aws lambda wait function-updated-v2 --function-name "$1"
+    log "updated function $1"
+  else
+    aws lambda create-function --function-name "$1" \
+      --runtime dotnet10 --architectures x86_64 --handler "$2" \
+      --zip-file "fileb://$3" \
+      --role "$LAMBDA_ROLE" --timeout "$4" --memory-size 512 \
+      --environment "file://$5" >/dev/null
+    aws lambda wait function-active-v2 --function-name "$1"
+    log "created function $1"
+  fi
+}
 
-# 5. ingest-queue drives the function. Failed messages are reported one by one.
-MAPPING_COUNT=$(aws lambda list-event-source-mappings --function-name "$EXTRACT_FUNCTION" \
-  --event-source-arn "$INGEST_QUEUE_ARN" --query 'length(EventSourceMappings)' --output text)
-if [ "$MAPPING_COUNT" = "0" ]; then
-  aws lambda create-event-source-mapping --function-name "$EXTRACT_FUNCTION" \
-    --event-source-arn "$INGEST_QUEUE_ARN" --batch-size 5 \
-    --function-response-types ReportBatchItemFailures >/dev/null
-  log "created event source mapping ingest-queue -> $EXTRACT_FUNCTION"
-else
-  log "event source mapping ingest-queue -> $EXTRACT_FUNCTION already exists"
-fi
+# ensure_mapping <function> <queue ARN> <queue name>: the queue drives the function.
+# Failed messages are reported one by one.
+ensure_mapping() {
+  mapping_count=$(aws lambda list-event-source-mappings --function-name "$1" \
+    --event-source-arn "$2" --query 'length(EventSourceMappings)' --output text)
+  if [ "$mapping_count" = "0" ]; then
+    aws lambda create-event-source-mapping --function-name "$1" \
+      --event-source-arn "$2" --batch-size 5 \
+      --function-response-types ReportBatchItemFailures >/dev/null
+    log "created event source mapping $3 -> $1"
+  else
+    log "event source mapping $3 -> $1 already exists"
+  fi
+}
+
+# 4. Extract Lambda. LocalStack gives the functions AWS_ENDPOINT_URL, AWS_REGION and
+#    credentials. The environment is written as JSON because values may hold commas and
+#    semicolons. The files are never printed: they can hold the Claude key and the database password.
+cat > /tmp/extract-environment.json <<JSON
+{
+  "Variables": {
+    "Aws__DocumentsBucket": $(json_string "$BUCKET"),
+    "Aws__LedgerTable": $(json_string "$LEDGER_TABLE"),
+    "Aws__IdempotencyTable": $(json_string "$IDEMPOTENCY_TABLE"),
+    "Aws__MatchQueueName": "match-queue",
+    "Extraction__Provider": $(json_string "$EXTRACTION_PROVIDER"),
+    "ANTHROPIC_API_KEY": $(json_string "$ANTHROPIC_API_KEY"),
+    "ANTHROPIC_MODEL": $(json_string "$ANTHROPIC_MODEL"),
+    "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"
+  }
+}
+JSON
+ensure_function "$EXTRACT_FUNCTION" "SettleDesk.Workers.Extract::SettleDesk.Workers.Extract.Function::HandleAsync" \
+  "$EXTRACT_PACKAGE" "$LAMBDA_TIMEOUT_SECONDS" /tmp/extract-environment.json
+ensure_mapping "$EXTRACT_FUNCTION" "$INGEST_QUEUE_ARN" ingest-queue
+
+# 5. Match Lambda. It reads the extraction result from the ledger and writes invoices,
+#    discrepancies and audit entries to the relational database.
+cat > /tmp/match-environment.json <<JSON
+{
+  "Variables": {
+    "Aws__DocumentsBucket": $(json_string "$BUCKET"),
+    "Aws__LedgerTable": $(json_string "$LEDGER_TABLE"),
+    "Aws__IdempotencyTable": $(json_string "$IDEMPOTENCY_TABLE"),
+    "Aws__MatchQueueName": "match-queue",
+    "Database__Provider": $(json_string "$DATABASE_PROVIDER"),
+    "Database__ConnectionString": $(json_string "$DATABASE_CONNECTION_STRING"),
+    "Matching__TolerancePercent": $(json_string "$MATCHING_TOLERANCE_PERCENT"),
+    "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"
+  }
+}
+JSON
+ensure_function "$MATCH_FUNCTION" "SettleDesk.Workers.Match::SettleDesk.Workers.Match.Function::HandleAsync" \
+  "$MATCH_PACKAGE" "$MATCH_LAMBDA_TIMEOUT_SECONDS" /tmp/match-environment.json
+ensure_mapping "$MATCH_FUNCTION" "$MATCH_QUEUE_ARN" match-queue
+rm -f /tmp/extract-environment.json /tmp/match-environment.json
 
 # 6. Every object created under incoming/ sends a message to ingest-queue. Set last, so the
 #    first upload already has a consumer. (On AWS the queue also needs a policy that lets S3

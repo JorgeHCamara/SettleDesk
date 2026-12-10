@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using SettleDesk.Application.Auth;
 using SettleDesk.Application.Processing;
+using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
 
 namespace SettleDesk.Application;
@@ -14,6 +15,9 @@ public static class DependencyInjection
         services.AddScoped<LoginHandler>();
         services.AddScoped<CreateSubmissionHandler>();
         services.AddScoped<DocumentStatusReader>();
+        services.AddScoped<RealizeDeliveryHandler>();
+        services.AddScoped<ResolveDiscrepancyHandler>();
+        services.AddScoped<ReleaseInvoiceHandler>();
         return services;
     }
 
@@ -25,6 +29,17 @@ public static class DependencyInjection
     {
         services.AddSingleton(options);
         services.AddScoped<ExtractDocumentHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// The match stage, for the worker that runs it. The host also registers the ledger, the
+    /// idempotency store, the settlement repository and the matching policy.
+    /// </summary>
+    public static IServiceCollection AddMatchStage(this IServiceCollection services, PipelineOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddScoped<MatchDocumentHandler>();
         return services;
     }
 }

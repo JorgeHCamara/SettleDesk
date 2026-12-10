@@ -40,13 +40,13 @@ describe('DocumentReview', () => {
 
   it('shows a progress bar while loading', () => {
     expect(element.querySelector('mat-progress-bar')).not.toBeNull();
-    http.expectOne(URL).flush(trackedDocument({ status: 'EXTRACTED' }));
+    http.expectOne(URL).flush(trackedDocument({ status: 'COMPLETED' }));
   });
 
   it('shows the extracted invoice fields and the attempt trail', async () => {
     http.expectOne(URL).flush(
       trackedDocument({
-        status: 'EXTRACTED',
+        status: 'COMPLETED',
         attempts: [
           { at: '2026-12-09T14:00:00Z', stage: 'Upload', outcome: 'Succeeded', receiveCount: null, error: null },
           { at: '2026-12-09T14:00:03Z', stage: 'Extract', outcome: 'Succeeded', receiveCount: 1, error: null },
@@ -89,7 +89,7 @@ describe('DocumentReview', () => {
     });
     expect(fields['Carrier']).toBeUndefined();
     expect(fields['Gross weight']).toBeUndefined();
-    expect(element.querySelector('app-status-chip')!.textContent).toContain('Extracted');
+    expect(element.querySelector('app-status-chip')!.textContent).toContain('Completed');
     expect(element.querySelectorAll('.review__attempts tbody tr')).toHaveLength(2);
     expect(element.querySelector('a[href="/upload?submission=5b3f1c2e-0000-4000-8000-000000000001"]')).not.toBeNull();
     await settle(5000);
@@ -107,7 +107,7 @@ describe('DocumentReview', () => {
     expect(element.querySelector('app-status-chip')!.textContent).toContain('Extracting');
 
     await settle(1000);
-    http.expectOne(URL).flush(trackedDocument({ status: 'EXTRACTED' }));
+    http.expectOne(URL).flush(trackedDocument({ status: 'COMPLETED' }));
     await settle(5000);
   });
 
@@ -144,7 +144,7 @@ describe('DocumentReview', () => {
 
     element.querySelector<HTMLButtonElement>('[role=alert] button')!.click();
     await settle();
-    http.expectOne(URL).flush(trackedDocument({ status: 'EXTRACTED' }));
+    http.expectOne(URL).flush(trackedDocument({ status: 'COMPLETED' }));
     await settle();
 
     expect(element.querySelector('h1')!.textContent).toContain('commercial-invoice-INV-8841.pdf');

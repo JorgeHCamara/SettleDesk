@@ -17,6 +17,7 @@ public class ExtractDocumentHandlerTests
 
     private readonly InMemoryLedger _ledger = new();
     private readonly InMemoryDocumentStore _store = new();
+    private readonly InMemoryIdempotencyStore _idempotency = new();
     private readonly RecordingExtractionPublisher _publisher = new();
     private readonly FixedTimeProvider _time = new(Now);
     private readonly string _key = Document.BuildStorageKey(SubmissionId, DocumentId);
@@ -38,6 +39,7 @@ public class ExtractDocumentHandlerTests
             _store,
             new DeterministicDocumentExtractor(reader, new ExtractedDocumentValidator()),
             _ledger,
+            _idempotency,
             _publisher,
             new PipelineOptions(),
             _time,
@@ -88,6 +90,51 @@ public class ExtractDocumentHandlerTests
     }
 
     [Fact]
+    public async Task The_same_delivery_twice_extracts_and_publishes_once_and_counts_one_rejection()
+    {
+        using var rejections = new RejectionCounter();
+        await SeedReceivedAsync(SampleText.CommercialInvoice);
+
+        await _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+        var before = _ledger.Single(DocumentId);
+        await _handler.HandleAsync(Delivery(2), TestContext.Current.CancellationToken);
+
+        _publisher.Messages.Should().ContainSingle("a second message to match-queue could become a second invoice");
+        _ledger.Single(DocumentId).Should().BeSameAs(before, "a duplicate delivery writes nothing");
+        rejections.Count(ProcessingStage.Extract).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_delivery_that_overlaps_one_in_progress_goes_back_to_the_queue_untouched()
+    {
+        await SeedReceivedAsync(SampleText.CommercialInvoice);
+        var before = _ledger.Single(DocumentId);
+        _idempotency.Hold(IdempotencyKey.Compute(_store.Bucket, _key, "etag-1", ProcessingStage.Extract));
+
+        var deliver = () => _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+
+        await deliver.Should().ThrowAsync<WorkInProgressException>();
+        _ledger.Single(DocumentId).Should().BeSameAs(before);
+        _publisher.Messages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_attempt_gives_the_claim_back_so_the_next_delivery_can_succeed()
+    {
+        await SeedReceivedAsync(SampleText.PackingList);
+        _publisher.FailPublishes = true;
+        var failing = () => _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+        await failing.Should().ThrowAsync<InvalidOperationException>();
+        _idempotency.HeldKeys.Should().BeEmpty();
+
+        _publisher.FailPublishes = false;
+        await _handler.HandleAsync(Delivery(2), TestContext.Current.CancellationToken);
+
+        _ledger.Single(DocumentId).Status.Should().Be(LedgerStatus.Extracted);
+        _publisher.Messages.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_corrupt_document_fails_three_deliveries_and_ends_NEEDS_ATTENTION_with_the_trail()
     {
         await SeedReceivedAsync("corrupt bytes");
@@ -122,7 +169,7 @@ public class ExtractDocumentHandlerTests
         await deliver.Should().ThrowAsync<KeyNotFoundException>();
         var item = _ledger.Single(DocumentId);
         item.SubmissionId.Should().Be(SubmissionId, "the worker creates the item when the upload's own write was lost");
-        item.Status.Should().Be(LedgerStatus.Extracting);
+        item.Status.Should().Be(LedgerStatus.Received, "the object is read before the claim, and EXTRACTING is written after it");
         item.Attempts.Should().ContainSingle().Which.Outcome.Should().Be(AttemptOutcome.Failed);
     }
 

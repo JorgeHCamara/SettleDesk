@@ -41,6 +41,12 @@ public sealed partial class Function(IServiceProvider services)
             {
                 await ProcessAsync(record, timeout.Token);
             }
+            catch (WorkInProgressException)
+            {
+                // Another delivery of the same message is being processed. Try again after the visibility timeout.
+                LogInProgress(_logger, record.MessageId);
+                failures.Add(new SQSBatchResponse.BatchItemFailure { ItemIdentifier = record.MessageId });
+            }
 #pragma warning disable CA1031 // Any failure of one message is reported to SQS; the batch goes on.
             catch (Exception exception)
 #pragma warning restore CA1031
@@ -97,6 +103,9 @@ public sealed partial class Function(IServiceProvider services)
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Message {MessageId} failed and is reported back to the queue")]
     private static partial void LogMessageFailed(ILogger logger, Exception exception, string messageId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Message {MessageId} is being processed by another delivery; it goes back to the queue")]
+    private static partial void LogInProgress(ILogger logger, string messageId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Message {MessageId} skipped: {Reason}")]
     private static partial void LogSkipped(ILogger logger, string messageId, string reason);

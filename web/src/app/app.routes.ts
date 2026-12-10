@@ -21,6 +21,18 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./features/document-review/document-review').then((m) => m.DocumentReview),
   },
+  {
+    path: 'deliveries',
+    title: 'Deliveries · SettleDesk',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/deliveries/deliveries').then((m) => m.Deliveries),
+  },
+  {
+    path: 'settlement',
+    title: 'Settlement desk · SettleDesk',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/settlement-desk/settlement-desk').then((m) => m.SettlementDesk),
+  },
   { path: '', pathMatch: 'full', redirectTo: 'contracts' },
   { path: '**', redirectTo: 'contracts' },
 ];

@@ -2,11 +2,15 @@
 # Needs a .env file (copy .env.example) with LOCALSTACK_AUTH_TOKEN and SA_PASSWORD.
 name: settledesk
 
+# The sa login is a local-only shortcut. SA_PASSWORD must not contain ';'.
+x-database-connection-string: &database-connection-string "Server=sqlserver,1433;Database=SettleDesk;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env (see .env.example)};Encrypt=True;TrustServerCertificate=True"
+
 x-api-environment: &api-environment
   ASPNETCORE_ENVIRONMENT: Development
   Database__Provider: ${DATABASE_PROVIDER:-SqlServer}
-  # The sa login is a local-only shortcut. SA_PASSWORD must not contain ';'.
-  Database__ConnectionString: "Server=sqlserver,1433;Database=SettleDesk;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env (see .env.example)};Encrypt=True;TrustServerCertificate=True"
+  Database__ConnectionString: *database-connection-string
+  # How far an invoice may be from the contract and the delivery, in percent, and still match.
+  Matching__TolerancePercent: ${MATCHING_TOLERANCE_PERCENT:-0.5}
   # Optional. Empty means the API generates a random development key at startup.
   Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
   # LocalStack stands in for AWS. It accepts any credentials; these are not real keys.
@@ -114,6 +118,8 @@ services:
       LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:?Set LOCALSTACK_AUTH_TOKEN in .env (free Hobby plan, see .env.example)}
       AWS_DEFAULT_REGION: ${AWS_REGION:-ca-central-1}
       DEBUG: "0"
+      # Lambda containers join the compose network, so the match Lambda can reach sqlserver.
+      LAMBDA_DOCKER_NETWORK: settledesk_default
     ports:
       - "127.0.0.1:4566:4566"
     volumes:
@@ -128,8 +134,8 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # One-shot: creates the local AWS resources in LocalStack and deploys the extract Lambda,
-  # then exits. The image holds the AWS CLI, the script and the packaged Lambda.
+  # One-shot: creates the local AWS resources in LocalStack and deploys the extract and match
+  # Lambdas, then exits. The image holds the AWS CLI, the script and the packaged Lambdas.
   bootstrap:
     build:
       context: .
@@ -143,9 +149,18 @@ services:
       AWS_SECRET_ACCESS_KEY: test
       DOCUMENTS_BUCKET: settledesk-documents
       EXTRACTION_PROVIDER: ${EXTRACTION_PROVIDER:-Deterministic}
+      # Only read by the extract Lambda when EXTRACTION_PROVIDER=Claude.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+      DATABASE_PROVIDER: ${DATABASE_PROVIDER:-SqlServer}
+      DATABASE_CONNECTION_STRING: *database-connection-string
+      MATCHING_TOLERANCE_PERCENT: ${MATCHING_TOLERANCE_PERCENT:-0.5}
     depends_on:
       localstack:
         condition: service_healthy
+      # The match Lambda writes to tables the migration creates.
+      db-migrate:
+        condition: service_completed_successfully
     restart: "no"
 
 volumes:

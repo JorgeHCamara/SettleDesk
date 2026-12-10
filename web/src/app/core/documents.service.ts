@@ -6,8 +6,8 @@ import { DocumentStatus, Submission, TrackedDocument } from './models';
 /** How often a page asks the API for a document's status while the pipeline is working. */
 export const POLL_INTERVAL_MS = new InjectionToken<number>('POLL_INTERVAL_MS', { factory: () => 2000 });
 
-/** Statuses the upload pipeline leaves a document in. Nothing changes after these without a person acting. */
-const SETTLED: ReadonlySet<DocumentStatus> = new Set(['EXTRACTED', 'COMPLETED', 'NEEDS_ATTENTION', 'QUARANTINED']);
+/** Statuses the pipeline leaves a document in. Nothing changes after these without a person acting. EXTRACTED is not one: matching follows. */
+const SETTLED: ReadonlySet<DocumentStatus> = new Set(['COMPLETED', 'NEEDS_ATTENTION', 'QUARANTINED']);
 
 export function isSettled(status: DocumentStatus): boolean {
   return SETTLED.has(status);

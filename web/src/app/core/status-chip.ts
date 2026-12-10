@@ -14,7 +14,7 @@ const LABELS: Record<DocumentStatus, string> = {
 const TONES: Record<DocumentStatus, 'working' | 'done' | 'problem'> = {
   RECEIVED: 'working',
   EXTRACTING: 'working',
-  EXTRACTED: 'done',
+  EXTRACTED: 'working',
   MATCHING: 'working',
   COMPLETED: 'done',
   NEEDS_ATTENTION: 'problem',

@@ -20,6 +20,7 @@ public sealed partial class ExtractDocumentHandler(
     IDocumentStore documentStore,
     IDocumentExtractor extractor,
     ILedger ledger,
+    IIdempotencyStore idempotency,
     IExtractionPublisher publisher,
     PipelineOptions options,
     TimeProvider timeProvider,
@@ -38,20 +39,36 @@ public sealed partial class ExtractDocumentHandler(
             return;
         }
 
-        await ledger.RecordAttemptAsync(
-            new LedgerUpdate
-            {
-                DocumentId = documentId,
-                SubmissionId = submissionId,
-                NewStatus = LedgerStatus.Extracting,
-                Bucket = command.Bucket,
-                StorageKey = command.ObjectKey,
-            },
-            cancellationToken);
-
+        string? claimedKey = null;
         try
         {
             var content = await documentStore.ReadAsync(command.ObjectKey, cancellationToken);
+            var key = IdempotencyKey.Compute(
+                command.Bucket, command.ObjectKey, command.VersionOrETag ?? content.ETag, ProcessingStage.Extract);
+
+            // The claim comes before any write, so a duplicate delivery changes nothing at all.
+            switch (await idempotency.TryBeginAsync(key, ProcessingStage.Extract, documentId, cancellationToken))
+            {
+                case IdempotencyClaim.AlreadyCompleted:
+                    PipelineMetrics.IdempotencyRejected(ProcessingStage.Extract);
+                    LogDuplicate(logger, documentId, command.ReceiveCount);
+                    return;
+                case IdempotencyClaim.InProgress:
+                    throw new WorkInProgressException(key);
+            }
+
+            claimedKey = key;
+            await ledger.RecordAttemptAsync(
+                new LedgerUpdate
+                {
+                    DocumentId = documentId,
+                    SubmissionId = submissionId,
+                    NewStatus = LedgerStatus.Extracting,
+                    Bucket = command.Bucket,
+                    StorageKey = command.ObjectKey,
+                },
+                cancellationToken);
+
             var extracted = await extractor.ExtractAsync(content, cancellationToken);
             var extractedAt = timeProvider.GetUtcNow();
 
@@ -62,8 +79,7 @@ public sealed partial class ExtractDocumentHandler(
                     SubmissionId = submissionId,
                     NewStatus = LedgerStatus.Extracted,
                     ExtractionResultJson = JsonSerializer.Serialize(extracted, ResultJsonOptions),
-                    IdempotencyKey = IdempotencyKey.Compute(
-                        command.Bucket, command.ObjectKey, command.VersionOrETag ?? content.ETag, ProcessingStage.Extract),
+                    IdempotencyKey = key,
                     Attempt = new LedgerAttempt(extractedAt, ProcessingStage.Extract, AttemptOutcome.Succeeded, command.ReceiveCount),
                 },
                 cancellationToken);
@@ -72,10 +88,17 @@ public sealed partial class ExtractDocumentHandler(
                 new DocumentExtractedMessage(documentId, submissionId, command.Bucket, command.ObjectKey, content.ETag, extractedAt),
                 cancellationToken);
 
+            await idempotency.CompleteAsync(key, cancellationToken);
             LogExtracted(logger, documentId, extracted.DocumentType, extracted.DocumentReference, command.ReceiveCount);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException and not WorkInProgressException)
         {
+            if (claimedKey is not null)
+            {
+                await idempotency.ReleaseAsync(claimedKey, cancellationToken);
+            }
+
+
             var isLastDelivery = command.ReceiveCount >= options.MaxReceiveCount;
             await ledger.RecordAttemptAsync(
                 new LedgerUpdate
@@ -105,6 +128,9 @@ public sealed partial class ExtractDocumentHandler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ignored storage event for key {ObjectKey}: not a document upload")]
     private static partial void LogIgnoredKey(ILogger logger, string objectKey);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Duplicate delivery {ReceiveCount} for document {DocumentId} dropped: extraction already done")]
+    private static partial void LogDuplicate(ILogger logger, Guid documentId, int receiveCount);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Extracted document {DocumentId} as {DocumentType} {DocumentReference} on delivery {ReceiveCount}")]
     private static partial void LogExtracted(ILogger logger, Guid documentId, string documentType, string documentReference, int receiveCount);
