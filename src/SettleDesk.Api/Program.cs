@@ -112,6 +112,11 @@ app.UseSerilogRequestLogging(options => options.GetLevel = (context, _, exceptio
             : Serilog.Events.LogEventLevel.Information);
 app.UseAuthentication();
 app.UseAuthorization();
+if (SettleDesk.Infrastructure.DependencyInjection.LabEnabled(app.Configuration))
+{
+    app.Logger.LogWarning("Lab:Enabled is true: practice failures can be switched on in this API.");
+    app.UseLabFaults();
+}
 
 app.MapHealthEndpoints();
 
@@ -124,5 +129,6 @@ api.MapAuthEndpoints();
 api.MapTradeEndpoints();
 api.MapSubmissionEndpoints();
 api.MapSettlementEndpoints();
+api.MapAdminEndpoints();
 
 app.Run();

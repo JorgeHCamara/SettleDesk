@@ -9,6 +9,9 @@ public interface IDocumentStore
     Task<StoredDocument> SaveAsync(string storageKey, Stream content, string contentType, CancellationToken cancellationToken);
 
     Task<DocumentContent> ReadAsync(string storageKey, CancellationToken cancellationToken);
+
+    /// <summary>Moves an object to another key. Returns false when there is nothing under <paramref name="fromKey"/>.</summary>
+    Task<bool> MoveAsync(string fromKey, string toKey, CancellationToken cancellationToken);
 }
 
 public sealed record StoredDocument(string Bucket, string StorageKey, string ETag);

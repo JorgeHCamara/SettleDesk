@@ -97,6 +97,17 @@ public sealed class InMemoryDocumentStore : IDocumentStore
             ? Task.FromResult(new DocumentContent(Bucket, storageKey, ETagOf(storageKey), bytes))
             : throw new KeyNotFoundException($"No object under {storageKey}.");
 
+    public Task<bool> MoveAsync(string fromKey, string toKey, CancellationToken cancellationToken)
+    {
+        if (!_objects.TryRemove(fromKey, out var bytes))
+        {
+            return Task.FromResult(false);
+        }
+
+        _objects[toKey] = bytes;
+        return Task.FromResult(true);
+    }
+
     public void Put(string storageKey, byte[] bytes) => _objects[storageKey] = bytes;
 
     private static string ETagOf(string storageKey) => $"etag-{storageKey.Length}";

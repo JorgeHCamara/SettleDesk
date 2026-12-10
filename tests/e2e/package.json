@@ -1,0 +1,11 @@
+{
+  "name": "settledesk-e2e",
+  "private": true,
+  "description": "Playwright end-to-end tests against the running local stack",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

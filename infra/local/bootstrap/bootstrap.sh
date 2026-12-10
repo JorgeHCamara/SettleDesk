@@ -12,6 +12,9 @@ BUCKET="${DOCUMENTS_BUCKET:-settledesk-documents}"
 LEDGER_TABLE="${LEDGER_TABLE:-settledesk-ledger}"
 IDEMPOTENCY_TABLE="${IDEMPOTENCY_TABLE:-settledesk-idempotency}"
 EVENTS_TABLE="${EVENTS_TABLE:-settledesk-events}"
+LAB_TABLE="${LAB_TABLE:-settledesk-lab}"
+# "true" lets the functions read the practice-failure flags. Never set in AWS.
+LAB_ENABLED="${LAB_ENABLED:-false}"
 MAX_RECEIVE_COUNT="${MAX_RECEIVE_COUNT:-3}"
 LAMBDA_TIMEOUT_SECONDS="${LAMBDA_TIMEOUT_SECONDS:-10}"
 # The match Lambda opens a database connection on a cold start, so it gets longer.
@@ -107,6 +110,8 @@ ensure_table "$IDEMPOTENCY_TABLE" expiresAt \
 ensure_table "$EVENTS_TABLE" expiresAt \
   --attribute-definitions AttributeName=documentId,AttributeType=S AttributeName=occurredAt,AttributeType=S \
   --key-schema AttributeName=documentId,KeyType=HASH AttributeName=occurredAt,KeyType=RANGE
+# One item: the practice failures that are switched on (the production support lab).
+ensure_table "$LAB_TABLE" -   --attribute-definitions AttributeName=flagSet,AttributeType=S   --key-schema AttributeName=flagSet,KeyType=HASH
 
 # ensure_function <name> <handler> <package> <timeout> <environment file>
 ensure_function() {
@@ -157,6 +162,8 @@ cat > /tmp/extract-environment.json <<JSON
     "ANTHROPIC_API_KEY": $(json_string "$ANTHROPIC_API_KEY"),
     "ANTHROPIC_MODEL": $(json_string "$ANTHROPIC_MODEL"),
     "Metrics__Provider": "${METRICS_PROVIDER}",
+    "Lab__Enabled": "${LAB_ENABLED}",
+    "Aws__LabTable": $(json_string "$LAB_TABLE"),
     "Metrics__OtlpEndpoint": $(json_string "$METRICS_OTLP_ENDPOINT"),
     "Tracing__OtlpEndpoint": $(json_string "$TRACING_OTLP_ENDPOINT"),
     "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"
@@ -180,6 +187,8 @@ cat > /tmp/match-environment.json <<JSON
     "Database__ConnectionString": $(json_string "$DATABASE_CONNECTION_STRING"),
     "Matching__TolerancePercent": $(json_string "$MATCHING_TOLERANCE_PERCENT"),
     "Metrics__Provider": "${METRICS_PROVIDER}",
+    "Lab__Enabled": "${LAB_ENABLED}",
+    "Aws__LabTable": $(json_string "$LAB_TABLE"),
     "Metrics__OtlpEndpoint": $(json_string "$METRICS_OTLP_ENDPOINT"),
     "Tracing__OtlpEndpoint": $(json_string "$TRACING_OTLP_ENDPOINT"),
     "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"

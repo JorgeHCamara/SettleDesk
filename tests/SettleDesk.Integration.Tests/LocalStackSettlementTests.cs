@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
 using SettleDesk.Contracts.Messages;
 using SettleDesk.Domain.Documents;
@@ -40,6 +41,9 @@ public sealed class LocalStackSettlementTests(LocalStackFixture localStack)
             ["Aws:LedgerTable"] = localStack.LedgerTable,
             ["Aws:IdempotencyTable"] = localStack.IdempotencyTable,
             ["Aws:MatchQueueName"] = localStack.MatchQueueName,
+            ["Aws:MatchDeadLetterQueueName"] = localStack.MatchDeadLetterQueueName,
+            ["Aws:IngestQueueName"] = localStack.IngestQueueName,
+            ["Aws:IngestDeadLetterQueueName"] = localStack.IngestDeadLetterQueueName,
             ["Pipeline:MaxReceiveCount"] = LocalStackFixture.MaxReceiveCount.ToString(CultureInfo.InvariantCulture),
             ["Database:Provider"] = "SqlServer",
             ["Database:ConnectionString"] = connectionString,
@@ -195,6 +199,96 @@ public sealed class LocalStackSettlementTests(LocalStackFixture localStack)
             .Which.Outcome.Should().Be(AttemptOutcome.Succeeded);
         (await localStack.Sqs.ReceiveMessageAsync(
             new ReceiveMessageRequest { QueueUrl = localStack.MatchDlqUrl, WaitTimeSeconds = 1 }, ct)).Messages.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Redrive_clicked_twice_does_not_duplicate_anything()
+    {
+        Assert.SkipWhen(localStack.SkipReason is not null, localStack.SkipReason ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        await using var sql = new SqlServerFixture();
+        await sql.InitializeAsync();
+        await using var services = MatchWorker(sql.ConnectionString);
+        await using var scope = services.CreateAsyncScope();
+        var actions = scope.ServiceProvider.GetRequiredService<OperatorActions>();
+
+        // A document whose matching failed three times: NEEDS_ATTENTION, its message in match-dlq.
+        var submission = new Submission(
+            Guid.CreateVersion7(), new Guid("05e75000-0000-4000-8000-000000000002"), "CTR-1042", DateTimeOffset.UtcNow);
+        var document = submission.AddDocument(Guid.CreateVersion7(), Samples.CommercialInvoice, "application/pdf", 1024);
+        await using (var db = sql.CreateContext())
+        {
+            db.Submissions.Add(submission);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var ledger = services.GetRequiredService<ILedger>();
+        await ledger.CreateAsync(
+            new LedgerItem
+            {
+                DocumentId = document.Id,
+                SubmissionId = submission.Id,
+                Status = LedgerStatus.Received,
+                Bucket = localStack.Bucket,
+                StorageKey = document.StorageKey,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            },
+            ct);
+        await ledger.RecordAttemptAsync(
+            new LedgerUpdate
+            {
+                DocumentId = document.Id,
+                SubmissionId = submission.Id,
+                NewStatus = LedgerStatus.Extracted,
+                ExtractionResultJson = JsonSerializer.Serialize(
+                    DeterministicDocumentExtractor.Parse(SampleText.CommercialInvoice), ExtractDocumentHandler.ResultJsonOptions),
+                Attempt = new LedgerAttempt(DateTimeOffset.UtcNow, ProcessingStage.Extract, AttemptOutcome.Succeeded, 1),
+            },
+            ct);
+        await ledger.RecordAttemptAsync(
+            new LedgerUpdate
+            {
+                DocumentId = document.Id,
+                SubmissionId = submission.Id,
+                NewStatus = LedgerStatus.NeedsAttention,
+                Attempt = new LedgerAttempt(DateTimeOffset.UtcNow, ProcessingStage.Match, AttemptOutcome.Failed, 3, "Timeout"),
+            },
+            ct);
+        var body = JsonSerializer.Serialize(
+            new DocumentExtractedMessage(document.Id, submission.Id, localStack.Bucket, document.StorageKey, "etag-redrive", DateTimeOffset.UtcNow),
+            ExtractDocumentHandler.ResultJsonOptions);
+        await localStack.Sqs.SendMessageAsync(localStack.MatchDlqUrl, body, ct);
+
+        (await actions.BrowseAsync(PipelineQueue.Match, ct)).Should().ContainSingle(l => l.DocumentId == document.Id)
+            .Which.Should().BeEquivalentTo(new { LedgerStatus = "NEEDS_ATTENTION", LastError = "Timeout" });
+
+        // The first click, the same click again (same run id), and an impatient third with a new run id
+        // after the message has turned up in the dead-letter queue once more.
+        var runId = Guid.CreateVersion7();
+        var first = await actions.RedriveAsync(PipelineQueue.Match, runId, "Ana", ct);
+        var repeat = await actions.RedriveAsync(PipelineQueue.Match, runId, "Ana", ct);
+        await localStack.Sqs.SendMessageAsync(localStack.MatchDlqUrl, body, ct);
+        var third = await actions.RedriveAsync(PipelineQueue.Match, Guid.CreateVersion7(), "Ana", ct);
+
+        first.Should().BeEquivalentTo(new { Moved = 1, AlreadyRun = false });
+        repeat.Should().BeEquivalentTo(new { Moved = 0, AlreadyRun = true });
+        third.Should().BeEquivalentTo(new { Moved = 1, AlreadyRun = false });
+
+        var acknowledged = await DrainMatchQueueAsync(services);
+
+        acknowledged.Should().Be(2, "both copies reached the worker and both were handled");
+        await using (var db = sql.CreateContext())
+        {
+            (await db.Invoices.AsNoTracking().SingleAsync(ct)).Reference.Should().Be("INV-8841", "two redrives still make one invoice");
+            (await db.AuditEntries.CountAsync(ct)).Should().Be(1);
+        }
+
+        var item = (await ledger.GetAsync(document.Id, ct))!;
+        item.Status.Should().Be(LedgerStatus.Completed);
+        item.Attempts.Where(a => a.Stage == ProcessingStage.Redrive).Should().HaveCount(2, "the ledger records every redrive that moved the message")
+            .And.OnlyContain(a => a.Note != null && a.Note.Contains("by Ana", StringComparison.Ordinal));
+        item.Attempts.Count(a => a is { Stage: ProcessingStage.Match, Outcome: AttemptOutcome.Succeeded }).Should().Be(1);
+        (await actions.BrowseAsync(PipelineQueue.Match, ct)).Should().BeEmpty();
     }
 
     /// <summary>Receives from match-queue and runs the handler until the queue stays empty. Returns the messages acknowledged.</summary>

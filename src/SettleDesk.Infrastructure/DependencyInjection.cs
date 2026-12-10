@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SettleDesk.Application.Auth;
 using SettleDesk.Application.Documents;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Lab;
 using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
 using SettleDesk.Application.Settlement;
@@ -58,7 +59,16 @@ public static class DependencyInjection
         services.AddScoped<IDeliveryReadStore, DeliveryReadStore>();
         services.AddScoped<ISubmissionRepository, SubmissionRepository>();
         services.AddScoped<ISettlementRepository, SettlementRepository>();
-        services.AddScoped<ISettlementReadStore, SettlementReadStore>();
+        if (LabEnabled(configuration))
+        {
+            services.AddScoped<SettlementReadStore>();
+            services.AddScoped<ISettlementReadStore, SlowSettlementReadStore>();
+        }
+        else
+        {
+            services.AddScoped<ISettlementReadStore, SettlementReadStore>();
+        }
+
         services.AddScoped<ISettlementStatistics, SettlementStatisticsStore>();
         services.AddSingleton(MatchingPolicyFrom(configuration));
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
@@ -82,8 +92,23 @@ public static class DependencyInjection
         services.AddSingleton<IExtractionPublisher, SqsExtractionPublisher>();
         services.AddSingleton<IQueueStatistics, SqsQueueStatistics>();
         services.AddSingleton<ILedgerStatistics, DynamoDbLedgerStatistics>();
+        services.AddSingleton<IPipelineQueues, SqsPipelineQueues>();
+
+        if (LabEnabled(configuration))
+        {
+            // Practice failures: the flags live in DynamoDB so the functions see them too.
+            services.AddSingleton<ILabFlagStore, DynamoDbLabFlagStore>();
+            services.AddSingleton<ILabFlags, CachedLabFlags>();
+            services.AddSingleton(_ => AwsClientFactory.CreateLambda(options));
+            services.AddSingleton<IConsumerControl, LambdaConsumerControl>();
+        }
+
         return services;
     }
+
+    /// <summary>Lab:Enabled. Off unless set, so nothing of the lab runs in AWS by accident.</summary>
+    public static bool LabEnabled(IConfiguration configuration) =>
+        bool.TryParse(configuration["Lab:Enabled"], out var enabled) && enabled;
 
     /// <summary>Registers the <see cref="IDocumentExtractor"/> chosen by Extraction:Provider.</summary>
     public static IServiceCollection AddDocumentExtraction(this IServiceCollection services, IConfiguration configuration)

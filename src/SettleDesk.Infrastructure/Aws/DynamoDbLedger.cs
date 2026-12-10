@@ -198,6 +198,11 @@ internal sealed class DynamoDbLedger(IAmazonDynamoDB dynamoDb, AwsOptions option
             map["error"] = Text(attempt.Error);
         }
 
+        if (attempt.Note is not null)
+        {
+            map["note"] = Text(attempt.Note);
+        }
+
         return new AttributeValue { M = map };
     }
 
@@ -209,7 +214,8 @@ internal sealed class DynamoDbLedger(IAmazonDynamoDB dynamoDb, AwsOptions option
             Enum.Parse<ProcessingStage>(map["stage"].S),
             Enum.Parse<AttemptOutcome>(map["outcome"].S),
             map.TryGetValue("receiveCount", out var receiveCount) ? int.Parse(receiveCount.N, CultureInfo.InvariantCulture) : null,
-            map.TryGetValue("error", out var error) ? error.S : null);
+            map.TryGetValue("error", out var error) ? error.S : null,
+            map.TryGetValue("note", out var note) ? note.S : null);
     }
 
     private static AttributeValue Text(string value) => new() { S = value };

@@ -153,3 +153,67 @@ export interface SettlementQueue {
   held: Invoice[];
   proposed: Invoice[];
 }
+
+export interface QueueDepth {
+  queue: string;
+  isDeadLetter: boolean;
+  visible: number;
+  inFlight: number;
+}
+
+export type PipelineQueue = 'ingest' | 'match';
+
+/** One message in a dead-letter queue, with what the ledger knows about its document. */
+export interface DeadLetter {
+  messageId: string;
+  queue: string;
+  documentId: string | null;
+  submissionId: string | null;
+  storageKey: string | null;
+  sentAt: string | null;
+  ledgerStatus: string | null;
+  lastError: string | null;
+}
+
+export interface RedriveResult {
+  runId: string;
+  queue: string;
+  moved: number;
+  alreadyRun: boolean;
+}
+
+export interface LedgerAttempt {
+  at: string;
+  stage: string;
+  outcome: string;
+  receiveCount: number | null;
+  error: string | null;
+  note: string | null;
+}
+
+export interface LedgerDocument {
+  documentId: string;
+  submissionId: string;
+  status: string;
+  storageKey: string;
+  updatedAt: string;
+  attempts: LedgerAttempt[];
+}
+
+export interface LabState {
+  flags: { extractDelaySeconds: number; slowSqlMilliseconds: number; apiFault: boolean };
+  consumers: { queue: string; enabled: boolean; state: string }[];
+  consumerError: string | null;
+  trafficRunning: boolean;
+  trafficRequests: number;
+  trafficError: string | null;
+  anyFailureOn: boolean;
+}
+
+export interface LabAction {
+  failure: string;
+  detail: string;
+  documentIds: string[];
+}
+
+export type LabFailure = 'poison' | 'timeout' | 'slow-sql' | 'backlog' | 'duplicate' | 'bad-deploy';

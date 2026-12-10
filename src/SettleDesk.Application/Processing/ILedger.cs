@@ -48,7 +48,8 @@ public sealed record LedgerAttempt(
     ProcessingStage Stage,
     AttemptOutcome Outcome,
     int? ReceiveCount = null,
-    string? Error = null);
+    string? Error = null,
+    string? Note = null);
 
 public sealed record LedgerUpdate
 {

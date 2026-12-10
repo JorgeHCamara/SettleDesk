@@ -1,9 +1,14 @@
 apiVersion: 1
 
+# Grafana hands each firing alert to the Alertmanager container with an end time a few
+# minutes ahead and must send it again before that passes, or Alertmanager drops an alert
+# that is still firing (seen in the Phase 5 drills with repeat_interval 1h: gone after about
+# 5 minutes). So the repeat here is short. It is a heartbeat between Grafana and Alertmanager,
+# not a notification: how often people would be told is Alertmanager's own repeat_interval.
 policies:
   - orgId: 1
     receiver: alertmanager
     group_by: [alertname, queue, stage]
     group_wait: 10s
     group_interval: 1m
-    repeat_interval: 1h
+    repeat_interval: 2m

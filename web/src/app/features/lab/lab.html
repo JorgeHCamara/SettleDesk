@@ -1,0 +1,65 @@
+<section class="lab" aria-labelledby="lab-heading">
+  <h1 id="lab-heading">Lab</h1>
+  <p class="lab__banner" role="note">
+    <strong>This is a practice failure.</strong> Every button on this page breaks the local system on purpose, so the alerts
+    and runbooks can be practised. Nothing here exists in the cloud deployment. Use “Reset the lab” when you are done.
+  </p>
+  <p class="lab__status" role="status" aria-live="polite">{{ announcement() }}</p>
+
+  @switch (state()) {
+    @case ('loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading the lab" />
+    }
+    @case ('error') {
+      <div class="lab__message" role="alert">
+        <p>The lab could not be reached. It runs only in the local stack.</p>
+        <button matButton="outlined" type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (actionError(); as message) {
+        <p class="lab__error" role="alert">{{ message }}</p>
+      }
+      @if (busy()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Working" />
+      }
+
+      @if (lab(); as current) {
+        <div class="lab__summary">
+          <p>
+            @if (current.anyFailureOn) {
+              <strong class="lab__on">A practice failure is switched on.</strong>
+            } @else {
+              No practice failure is switched on.
+            }
+            @if (current.trafficRunning) {
+              Synthetic requests are running ({{ current.trafficRequests }} sent).
+            }
+          </p>
+          @if (current.consumerError) {
+            <p class="lab__message">The consumers could not be read: {{ current.consumerError }}</p>
+          }
+          <button matButton="filled" type="button" [disabled]="busy() !== null" (click)="reset()">Reset the lab</button>
+        </div>
+      }
+
+      <ul class="lab__grid">
+        @for (practice of practices; track practice.failure) {
+          <li class="lab__card" [class.lab__card--on]="on()[practice.failure]">
+            <h2>{{ practice.title }}</h2>
+            <p>{{ practice.what }}</p>
+            <p class="lab__message">Alert: {{ practice.alert }} · Runbook {{ practice.runbook }}</p>
+            @if (practice.kind === 'switch' && on()[practice.failure]) {
+              <p class="lab__on">On</p>
+              <button matButton="outlined" type="button" [disabled]="busy() !== null" (click)="stop(practice)">Turn it off</button>
+            } @else {
+              <button matButton="outlined" type="button" [disabled]="busy() !== null" (click)="start(practice)">
+                {{ practice.startLabel }}
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

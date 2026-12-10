@@ -21,6 +21,7 @@ public class ExtractDocumentHandlerTests
     private readonly InMemoryIdempotencyStore _idempotency = new();
     private readonly RecordingExtractionPublisher _publisher = new();
     private readonly RecordingMetrics _metrics = new();
+    private readonly SwitchableLabFlags _lab = new();
     private readonly FixedTimeProvider _time = new(Now);
     private readonly string _key = Document.BuildStorageKey(SubmissionId, DocumentId);
     private readonly ExtractDocumentHandler _handler;
@@ -44,6 +45,7 @@ public class ExtractDocumentHandlerTests
             _idempotency,
             _publisher,
             _metrics,
+            _lab,
             new PipelineOptions(),
             _time,
             NullLogger<ExtractDocumentHandler>.Instance);
@@ -254,7 +256,7 @@ public class ExtractDocumentHandlerTests
     }
 
     [Fact]
-    public async Task Cancellation_is_not_recorded_as_a_failed_attempt()
+    public async Task Cancellation_at_the_function_deadline_is_recorded_as_a_failed_attempt()
     {
         await SeedReceivedAsync(SampleText.BillOfLading);
         using var cancelled = new CancellationTokenSource();
@@ -263,6 +265,14 @@ public class ExtractDocumentHandlerTests
         var deliver = () => _handler.HandleAsync(Delivery(1), cancelled.Token);
 
         await deliver.Should().ThrowAsync<OperationCanceledException>();
-        _ledger.Single(DocumentId).Attempts.Should().BeEmpty();
+        // A timeout uses up a delivery like any other failure, so the ledger and the error rate must show it.
+        _ledger.Single(DocumentId).Attempts.Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            Stage = ProcessingStage.Extract,
+            Outcome = AttemptOutcome.Failed,
+            ReceiveCount = 1,
+            Error = "Timeout: the stage did not finish before the function's deadline.",
+        });
+        _idempotency.HeldKeys.Should().BeEmpty();
     }
 }

@@ -8,8 +8,8 @@
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
 | 3 | Extraction providers, matching, ledger and idempotency | Merged 2026-12-09 | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
-| 4 | Observability | In progress, PR open | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
-| 5 | Production support lab | Not started | | |
+| 4 | Observability | Merged 2026-12-10 | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
+| 5 | Production support lab | In progress, PR open | [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12) | @@PR@@ |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
 | 7 | Polish for interviews | Not started. Scope addition: the Canadian canola example, [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | | |
 
@@ -339,6 +339,118 @@ they are: `make up`, then `docker compose ps -a`.
 - The Loki and Tempo images have no shell, so no healthcheck is possible (ADR-0034).
 - SQS has no "oldest message age" API; the age is read from the ledger (ADR-0033).
 
+## Phase 5: Production support lab (2026-12-10)
+
+Authorized by issue [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12).
+
+**Built**
+
+- Lab flags (`ILabFlags`, DynamoDB table `settledesk-lab`, read at most every 2 s) behind
+  `Lab:Enabled`, which is on in the local stack only.
+- Six practice failures in `SettleDesk.FailureInjector`, served behind Traefik at `/lab-api`
+  for the role Operator: poison message, Lambda timeout, slow SQL, queue backlog, duplicate
+  delivery, bad deploy; plus dead-letter filling and a reset. A traffic generator calls the
+  API while slow SQL or bad deploy is on, so there is something to measure.
+- Admin endpoints under `/api/admin` (Operator): queue depths, dead-letter browse, redrive
+  (confirmation word and run id, idempotent), rerun of one document, quarantine, and the
+  ledger of one document. Every operator action is an attempt in the ledger with the
+  operator's name; new ledger status `QUARANTINED`.
+- A stage that runs out of time is recorded as a failed attempt ("Timeout: ...").
+- Web: **Operator console** (`/operations`) and **Lab** (`/lab`, with the banner "This is a
+  practice failure."), for the role Operator.
+- `scripts/lab-*.sh`, `scripts/redrive-dlq.sh` and the Makefile targets `lab-*`.
+- RB-001 to RB-006 rewritten in one template (alert, symptoms, dashboards to open, Loki
+  queries, classification, actions, verification, closing notes) from what the drills showed.
+- `docs/incidents/INC-017-corrupt-pdf-in-dlq.md` and `INC-018-settlement-desk-slow-sql.md`.
+- Playwright end-to-end tests in `tests/e2e` (`make e2e`, `make e2e-docker`).
+
+**Acceptance checks**
+
+Still no `LOCALSTACK_AUTH_TOKEN`. As in Phase 4 the stack ran with
+`localstack/localstack:4.4.0` (S3, SQS, DynamoDB, and its Lambda API for the event source
+mappings the injector pauses) in place of the pinned image. The two packaged function zips
+ran in `public.ecr.aws/lambda/dotnet:10` on the compose network, fed by a throwaway script
+that polls the queue and honours the mapping's enabled state. Both functions had a timeout
+of 30 s there, because the emulator's cold start alone took about 10 s; the deployed extract
+function has 10 s. Every other service ran from `docker-compose.yml` as committed. All
+times are UTC on 2026-12-10; the first run started 06:02, the second (fresh volumes) 06:48.
+
+| Check | Result |
+| --- | --- |
+| `dotnet build` | Passed, 0 warnings, 0 errors |
+| `dotnet test` (LocalStack 4.4.0 through `SETTLEDESK_TEST_AWS_ENDPOINT`) | Passed, 411 of 411, 0 skipped (9 m 57 s) |
+| `ng build`, `ng test --watch=false` | Passed; 88 of 88 in 11 files |
+| `sh -n` on every script, `docker compose config -q` (dummy values) | Passed |
+| Playwright (`tests/e2e`, Playwright 1.65.2 image, fresh database) | 2 passed (52.5 s): the CTR-1042 flow from upload to released INV-8841 (49.6 s), and the operator console and lab page |
+| gitleaks | Passed, no leaks found (history, and the staged files) |
+
+Each failure, its signal and its alert. "Alertmanager" is the time the alert was listed as
+active by `GET /api/v2/alerts`, with the text it carried.
+
+| Failure | Switched on | Signal in Prometheus or Loki | Grafana rule | Alertmanager |
+| --- | --- | --- | --- | --- |
+| 1 Poison message | 06:03:59 | Extract failed on deliveries 2 and 3 with `DocumentUnreadableException` (delivery 1 was lost to a crash of the stand-in consumer); `ingest-dlq` depth 1 | `ingest-dlq-not-empty` pending 06:09:00, firing 06:13:57 | 06:14:16 "1 message(s) have been in ingest-dlq for 5 minutes." |
+| 2 Lambda timeout (35 s delay, 30 s limit) | 06:49:23 | 4 documents, 3 failed deliveries each, "Timeout: the stage did not finish before the function's deadline." | `lambda-error-rate-high` pending 06:55:26 (Grafana's first evaluation, it started at 06:54:41), firing 06:57:23 | 06:57:43 "100% of the deliveries of the Extract stage failed in the last 10 minutes." |
+| 3 Slow SQL (2000 ms) | 06:04:01 | `GET /api/invoices` 200 in 2010 ms; p95 2.425 s; one statement averaging 2.005 s | `api-p95-latency-high` pending 06:04:52, firing 06:09:57 | 06:10:17 "has been 2.429s for 5 minutes (threshold 1 s)" |
+| 4 Queue backlog (5 documents) | 06:20:12 | `ingest-queue` depth 7, oldest unfinished document 371 s at 06:26:35, no worker log lines while paused | `queue-oldest-message-age-high` pending 06:26:06, firing 06:28:01 | 06:28:20 "waiting for ingest-queue for 7m 26s" |
+| 5 Duplicate delivery (6 copies) | 06:06:02 | 6 "Duplicate delivery 1 ... dropped: matching already done" lines for one document; ledger unchanged | `idempotency-rejections-spike` pending 06:07:06, firing 06:08:03 | 06:08:03 "5 duplicate deliveries were dropped by the Match stage in 10 minutes." |
+| 6 Bad deploy | 06:10:38 | `LabFaultException` on `/api/invoices`, 5xx share 78 percent at 06:13:06, `/api/health/ready` still 200 | `api-5xx-rate-high` pending 06:12:00, firing 06:13:57 | 06:13:57 "84.98% of API requests ended in a 5xx status over the last 5 minutes" |
+| Dead-letter filling (3 corrupt PDFs) | 07:08:13 | `ingest-dlq` depth 3 at 07:12:24 | not waited for; the reset below followed at once | |
+
+Notes on that table. The first backlog attempt (06:10:43) proved nothing because the
+stand-in consumer did not honour the pause yet; the row is the second attempt. A single
+poison document also fired `lambda-error-rate-high` in the first run (firing 06:08:03,
+"66.67% of the deliveries of the Extract stage failed"). `match-dlq-not-empty` shares its
+expression and runbook with the ingest rule and was not driven.
+
+| Check | Result |
+| --- | --- |
+| RB-002 end to end drains the DLQ, ledger `COMPLETED`, no duplicate invoices | Second run, written up as INC-017. Timeout on, Priya's three CTR-1042 documents and one corrupt PDF all dead-lettered (depth 4). Cause removed 07:00:53, redrive run `7d1c0a52-...` 07:00:54 moved 4. The three documents were `COMPLETED` by 07:01:38; the corrupt PDF came back with `DocumentUnreadableException` and was quarantined 07:04:31 (file under `quarantine/`, ledger `QUARANTINED`). All four queues 0. `SELECT Reference, COUNT(*) FROM Invoices GROUP BY Reference` returned `INV-8841 1`. |
+| Redrive clicked twice does not duplicate anything | Automated: `Redrive_clicked_twice_does_not_duplicate_anything` (LocalStack and SQL Server, through both handlers) and `AdminApiTests` (same run id twice over HTTP), plus unit tests in `OperatorActionsTests`. In the drill the same run id was sent three times: `moved 4`, then `moved 0, alreadyRun true` twice. |
+| Incident reports from real output | INC-017 and INC-018 use only values read from the stack during the drills (lab log, ledger, Grafana rule states, Alertmanager, Prometheus, Loki, S3, SQL). |
+| `make lab-reset` returns the system to green | `sh scripts/lab-reset.sh` (what the target runs). First run, 06:30:06 with one poison document dead-lettered: flags off, the document quarantined, queues 0; all 7 rules `inactive` and Alertmanager `[]` at 06:33:49. That run also showed the match consumer left disabled; fixed (ADR-0047), then reset twice in a row left both consumers enabled. Second run, 07:12:24 with 3 corrupt PDFs dead-lettered: "Flags off. Consumers running. 3 dead-lettered document(s) quarantined", queues 0; all 7 rules `inactive` and Alertmanager `[]` at 07:21:44, when the failures had left the 10 minute window of `lambda-error-rate-high`. |
+
+**Not verified**
+
+Checks that need the pinned LocalStack image and therefore a token. With `.env` in place:
+`make up`, then the lab from the README section "Practise an incident".
+
+- Everything listed under Phase 4 "Not verified" about the pinned image still stands: one
+  `docker compose up` with `bootstrap` exiting 0, Lambda deployment inside LocalStack, OTLP
+  from functions LocalStack starts, Alloy picking up their logs.
+- The lab against functions deployed by `bootstrap.sh`: the timeout drill with the real 10 s
+  limit (`make lab-timeout`, 15 s delay), and the backlog drill pausing the real event source
+  mappings. Here the pause was applied to LocalStack 4.4.0 mappings on placeholder queues and
+  read by the stand-in consumer.
+- `Lab__Enabled` and `Aws__LabTable` reaching the functions through `bootstrap.sh` (set by
+  hand on the emulator containers here).
+- The `make` targets themselves: this machine has no GNU Make, so the scripts the targets
+  call were run directly (`sh scripts/lab-*.sh`).
+- The Lab page buttons were not clicked for each failure; the failures were switched with
+  the scripts, which call the same `/lab-api` endpoints. Both pages were opened in a browser
+  and by the Playwright test.
+- `match-dlq-not-empty` firing, and a redrive of `match-dlq` outside the unit tests.
+- The Loki query in RB-006 that counts 5xx by route and the per-document count in RB-005
+  were run as instant queries; the others as log queries. RB-004's `awslocal lambda`
+  commands were not run inside the pinned image.
+- `EmfMetrics` in AWS (unit tests only), unchanged from Phase 4.
+
+**Decisions made:** ADR-0039 to ADR-0047 in `docs/DECISIONS.md`.
+
+**Problems hit and fixed**
+
+- A new advisory (GHSA-jhxf-6qff-p2jg, published 2026-12-10) on a transitive package failed
+  the restore; pinned in ADR-0044.
+- Alertmanager dropped alerts that Grafana still showed firing: Grafana resent them only
+  every hour. Now every 2 minutes (ADR-0046).
+- The lab reset left the match consumer disabled in LocalStack 4.4.0; the consumer control
+  now only updates a mapping in the other state (ADR-0047).
+- The timeout drill showed that one slow document can get the function killed with other
+  messages of its batch in flight. They lose a delivery without a ledger entry. Not fixed;
+  follow-up 2 in INC-017 and listed under Open issues.
+- Grafana needed 6 minutes to start on a new volume in the second run; nothing is evaluated
+  until then.
+
 ## Open issues
 
 - **LocalStack with the pinned image is unverified** (see Phase 2, "Not verified"). After
@@ -350,13 +462,21 @@ they are: `make up`, then `docker compose ps -a`.
 - With the pinned image, also confirm the Phase 4 items: worker metrics in Prometheus
   (`settledesk_documents_processed_total` after an upload) and worker lines in Loki
   (`{service=~"worker-.+"}`). See Phase 4, "Not verified".
-- Six of the seven alerts have never fired; Phase 5 injects the failures.
+- With the pinned image, also run the lab once (Phase 5, "Not verified"): `make lab-timeout`
+  against the deployed extract function (10 s limit) and `make lab-backlog` against the real
+  event source mappings.
+- One slow document can get a function killed with other messages of its batch in flight;
+  they lose a delivery without a ledger entry (INC-017, follow-up 2). The redrive recovers
+  them.
+- `match-dlq-not-empty` has never fired; it shares its expression with the ingest rule.
+- Grafana needed 6 minutes to start on a new volume in one run (INC-017, follow-up 3).
 - The Claude extractor has only run against a stubbed HTTP handler.
 - An upload that fails at S3 leaves a `RECEIVED` document behind (ADR-0018).
 - **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or
   `^24.15.0`, Terraform (Phase 6), gitleaks and GNU Make (optional). Everything so far
   runs through Docker.
-- Playwright end-to-end tests are not written yet.
+- The Playwright tests need a running stack and a fresh database, so they are not part of
+  `make verify`; CI for them comes with Phase 6.
 - The Postgres provider and its migration set arrive in Phase 6 (ADR-0010).
 - The secret scan is an opt-in pre-commit hook until `ci.yml` in Phase 6.
 

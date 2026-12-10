@@ -1,7 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Formatting.Compact" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SettleDesk.Application\SettleDesk.Application.csproj" />
     <ProjectReference Include="..\SettleDesk.Infrastructure\SettleDesk.Infrastructure.csproj" />
     <ProjectReference Include="..\SettleDesk.Contracts\SettleDesk.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- A valid document for the failures that need real work in the queue. -->
+    <EmbeddedResource Include="..\..\samples\documents\packing-list-PL-5530.pdf" LogicalName="packing-list.pdf" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './core/auth.guard';
+import { authGuard, operatorGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   { path: 'login', title: 'Sign in · SettleDesk', loadComponent: () => import('./features/login/login').then((m) => m.Login) },
@@ -32,6 +32,18 @@ export const routes: Routes = [
     title: 'Settlement desk · SettleDesk',
     canActivate: [authGuard],
     loadComponent: () => import('./features/settlement-desk/settlement-desk').then((m) => m.SettlementDesk),
+  },
+  {
+    path: 'operations',
+    title: 'Operator console · SettleDesk',
+    canActivate: [operatorGuard],
+    loadComponent: () => import('./features/operations/operations').then((m) => m.Operations),
+  },
+  {
+    path: 'lab',
+    title: 'Lab · SettleDesk',
+    canActivate: [operatorGuard],
+    loadComponent: () => import('./features/lab/lab').then((m) => m.Lab),
   },
   { path: '', pathMatch: 'full', redirectTo: 'contracts' },
   { path: '**', redirectTo: 'contracts' },

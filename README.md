@@ -137,6 +137,32 @@ Grafana opens on **Ingest pipeline**. The other dashboards are **API and edge**,
   with `docker compose --profile tracing up`) adds Tempo, and the trace id on a log line
   becomes a link.
 
+### Practise an incident (the lab)
+
+Sign in as the operator, `ana@settledesk.test`. Two pages appear in the toolbar:
+
+- **Operator console** shows the queue depths and both dead-letter queues. From there a
+  message can be redriven (type `REDRIVE` to confirm), a single document rerun or
+  quarantined, and a document's attempts read as a timeline.
+- **Lab** switches six practice failures on and off. Each one drives one alert and has one
+  runbook. The page says on top that these are practice failures; they exist only in the
+  local stack (`Lab:Enabled`).
+
+| Failure | From a terminal | Alert | Runbook |
+| --- | --- | --- | --- |
+| Poison message (corrupt PDF) | `make lab-poison` | `ingest-dlq-not-empty` | [RB-002](docs/runbooks/RB-002-ingest-dlq-not-empty.md) |
+| Lambda timeout | `make lab-timeout` | `lambda-error-rate-high` | [RB-001](docs/runbooks/RB-001-lambda-error-rate-high.md) |
+| Slow SQL | `make lab-slow-sql` | `api-p95-latency-high` | [RB-003](docs/runbooks/RB-003-api-p95-latency-high.md) |
+| Queue backlog | `make lab-backlog` | `queue-oldest-message-age-high` | [RB-004](docs/runbooks/RB-004-queue-oldest-message-age-high.md) |
+| Duplicate delivery | `make lab-duplicate` | `idempotency-rejections-spike` | [RB-005](docs/runbooks/RB-005-idempotency-rejections-spike.md) |
+| Bad deploy | `make lab-bad-deploy` | `api-5xx-rate-high` | [RB-006](docs/runbooks/RB-006-api-5xx-rate-high.md) |
+
+`make lab-dlq-fill N=5` fills the dead-letter queue, `make lab-status` shows what is on,
+`make lab-redrive QUEUE=ingest` redrives from a terminal, and `make lab-reset` turns
+everything off, quarantines what was dead-lettered and empties both dead-letter queues.
+The scripts are in `scripts/` and need only `sh` and `curl`. Two incidents written from
+running the lab are in [docs/incidents](docs/incidents).
+
 ## Stack
 
 | Area | Choice |
@@ -191,9 +217,10 @@ when `EXTRACTION_PROVIDER=Claude`.
 
 ```
 src/      C# .NET projects: Domain, Application, Infrastructure, Contracts, Api, Workers, OpsExporter, FailureInjector
-tests/    xUnit test projects (Playwright e2e arrives later)
+tests/    xUnit test projects, and Playwright end-to-end tests in tests/e2e
 web/      Angular app
 infra/    local Traefik and bootstrap config (Terraform arrives later)
 obs/      Prometheus, Alertmanager, Loki, Alloy, Tempo and Grafana config; dashboards and alert rules
 docs/     progress log, decision log, runbooks, incidents
+scripts/  sample document generator and the lab scripts (lab-*.sh, redrive-dlq.sh)
 ```
