@@ -62,10 +62,10 @@ The last row is what happened in the drill. All four messages said "Timeout" or 
 ## Actions
 
 1. **Fix the cause first.** A redrive into a stage that still fails only burns three more deliveries per message and brings them all back.
-2. **Redrive** the messages that can succeed. On the operator console press **Redrive ingest-dlq**, type `REDRIVE`, press **Redrive now**, and note the run id that is shown. From a terminal: `make lab-redrive QUEUE=ingest`, or `sh scripts/redrive-dlq.sh ingest [run id]`.<br>A redrive is safe to repeat: the same run id a second time moves nothing and answers `"alreadyRun": true`. Each moved document gets a `Redrive` entry in its ledger with the run id and the operator's name.
+2. **Redrive** the messages that can succeed. On the operator console press **Redrive ingest-dlq**, type `REDRIVE`, press **Redrive now**, and note the run id that is shown. From a terminal: `make lab-redrive QUEUE=ingest`, or `sh scripts/redrive-dlq.sh ingest [run id]`; both call `POST /api/admin/dead-letters/ingest/redrive` with the run id in the `Idempotency-Key` header.<br>A redrive is safe to repeat: the same run id a second time moves nothing and answers `"alreadyRun": true`. Each moved document gets a `Redrive` entry in its ledger with the run id and the operator's name.
 3. **Quarantine** a document that cannot succeed. On the console press **Quarantine** on its row and give the reason. The file moves from `incoming/` to `quarantine/` in the bucket, its message leaves the dead-letter queue, and the ledger status becomes `QUARANTINED` with the reason and the operator's name.
 4. Tell the uploader. The submission names the broker or forwarder; ask for a readable copy, which they upload as a new submission.
-5. A single document whose message was lost, or that must run again from the start, is sent back with **Rerun** on the console. Its stages are protected by the same idempotency keys, so a rerun of a completed document creates nothing new.
+5. A single document whose message was lost, or that must run again from the start, is sent back with **Rerun** on the console (`POST /api/admin/documents/{id}/rerun`). Like a redrive it carries an `Idempotency-Key`: a double click or a retry after a timeout sends one message and writes one `Rerun` entry. The stages are protected by their own idempotency keys as well, so a rerun of a completed document creates nothing new.
 
 Do not purge a dead-letter queue. Every message is a document somebody is waiting for.
 

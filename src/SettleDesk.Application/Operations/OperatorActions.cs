@@ -21,6 +21,9 @@ public sealed record OperatorResult(OperatorOutcome Outcome, string Detail)
     public static OperatorResult Done(string detail) => new(OperatorOutcome.Done, detail);
 }
 
+/// <summary>A rerun's outcome. <see cref="Rerun"/> is set when the document could be rerun, now or by an earlier request with the same run id.</summary>
+public sealed record RerunResult(OperatorOutcome Outcome, string Detail, RerunResultDto? Rerun = null);
+
 /// <summary>
 /// What an operator can do to a document that is stuck: look at the dead-letter queues, send
 /// their messages back (redrive), send one document through its stage again (rerun), or set a
@@ -133,21 +136,62 @@ public sealed partial class OperatorActions(
         return new RedriveResultDto(runId, deadLetterQueue, moved, AlreadyRun: false);
     }
 
-    /// <summary>Sends one document through the stage it is waiting for, and takes its message out of the dead-letter queues.</summary>
-    public async Task<OperatorResult> RerunAsync(Guid documentId, string actor, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends one document through the stage it is waiting for, and takes its message out of the
+    /// dead-letter queues. A run id is used once per document: the same request sent again (a
+    /// second click, a retry after a timeout, a script run twice) sends nothing and writes
+    /// nothing, and answers with what the first one did.
+    /// </summary>
+    public async Task<RerunResult> RerunAsync(Guid documentId, Guid runId, string actor, CancellationToken cancellationToken)
     {
         var item = await ledger.GetAsync(documentId, cancellationToken);
         if (item is null)
         {
-            return new OperatorResult(OperatorOutcome.NotFound, "The ledger has no such document.");
+            return new RerunResult(OperatorOutcome.NotFound, "The ledger has no such document.");
         }
 
         if (item.Status == LedgerStatus.Quarantined)
         {
-            return new OperatorResult(OperatorOutcome.Conflict, "The document is quarantined and is not processed again.");
+            return new RerunResult(OperatorOutcome.Conflict, "The document is quarantined and is not processed again.");
         }
 
-        await RemoveDeadLettersAsync(documentId, cancellationToken);
+        // Claimed before anything is sent or deleted, so two requests with one run id cannot both act.
+        var claimKey = $"rerun:{documentId:D}:{runId:D}";
+        if (await idempotency.TryBeginAsync(claimKey, ProcessingStage.Rerun, documentId, cancellationToken) != IdempotencyClaim.Acquired)
+        {
+            LogRerunRepeated(logger, runId, documentId);
+            var firstNote = item.Attempts
+                .LastOrDefault(a => a.Stage == ProcessingStage.Rerun && a.Note?.StartsWith(RerunMarker(runId), StringComparison.Ordinal) == true)?.Note;
+            var sentTo = firstNote is null
+                ? null
+                : Enum.GetValues<PipelineQueue>().Select(queues.NameOf).FirstOrDefault(name => firstNote.EndsWith($"sent to {name}.", StringComparison.Ordinal));
+            var repeated = sentTo is null
+                ? "This rerun is already being carried out. Nothing more was sent."
+                : $"Sent to {sentTo}.";
+            return new RerunResult(OperatorOutcome.Done, repeated, new RerunResultDto(runId, documentId, sentTo, AlreadyRun: true, repeated));
+        }
+
+        try
+        {
+            var queueName = await SendAgainAsync(item, runId, actor, cancellationToken);
+            await idempotency.CompleteAsync(claimKey, cancellationToken);
+            LogRerun(logger, documentId, queueName, actor);
+            var detail = $"Sent to {queueName}.";
+            return new RerunResult(OperatorOutcome.Done, detail, new RerunResultDto(runId, documentId, queueName, AlreadyRun: false, detail));
+        }
+        catch
+        {
+            // Not finished: the same run id may be used again.
+            await idempotency.ReleaseAsync(claimKey, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private static string RerunMarker(Guid runId) => $"Rerun {runId:D} by ";
+
+    private async Task<string> SendAgainAsync(LedgerItem item, Guid runId, string actor, CancellationToken cancellationToken)
+    {
+        await RemoveDeadLettersAsync(item.DocumentId, cancellationToken);
 
         var queue = item.ExtractionResultJson is null ? PipelineQueue.Ingest : PipelineQueue.Match;
         string body;
@@ -185,11 +229,10 @@ public sealed partial class OperatorActions(
             item.SubmissionId,
             ProcessingStage.Rerun,
             StuckAfterFailure(item) ? WaitingStatus(queue) : null,
-            $"Rerun by {actor}: sent to {queues.NameOf(queue)}.",
+            $"{RerunMarker(runId)}{actor}: sent to {queues.NameOf(queue)}.",
             cancellationToken);
 
-        LogRerun(logger, documentId, queues.NameOf(queue), actor);
-        return OperatorResult.Done($"Sent to {queues.NameOf(queue)}.");
+        return queues.NameOf(queue);
     }
 
     /// <summary>
@@ -323,6 +366,9 @@ public sealed partial class OperatorActions(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Redrive run {RunId} for {DeadLetterQueue} was already used; nothing moved")]
     private static partial void LogRedriveRepeated(ILogger logger, Guid runId, string deadLetterQueue);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rerun {RunId} of document {DocumentId} was already used; nothing sent")]
+    private static partial void LogRerunRepeated(ILogger logger, Guid runId, Guid documentId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Document {DocumentId} sent to {Queue} again, requested by {Actor}")]
     private static partial void LogRerun(ILogger logger, Guid documentId, string queue, string actor);

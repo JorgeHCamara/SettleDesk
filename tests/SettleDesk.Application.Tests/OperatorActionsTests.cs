@@ -229,9 +229,12 @@ public class OperatorActionsTests
     {
         var (documentId, key) = await DeadLetteredAtExtractAsync();
 
-        var result = await _actions.RerunAsync(documentId, "Ana", Ct);
+        var runId = Guid.CreateVersion7();
+
+        var result = await _actions.RerunAsync(documentId, runId, "Ana", Ct);
 
         result.Outcome.Should().Be(OperatorOutcome.Done);
+        result.Rerun.Should().BeEquivalentTo(new { RunId = runId, DocumentId = documentId, Queue = "ingest-queue", AlreadyRun = false });
         _queues.DeadLetterCount(PipelineQueue.Ingest).Should().Be(0);
         OperatorActions.Parse(PipelineQueue.Ingest, _queues.Sent[PipelineQueue.Ingest].Should().ContainSingle().Subject)
             .Should().BeEquivalentTo(new { DocumentId = documentId, StorageKey = key });
@@ -239,8 +242,57 @@ public class OperatorActionsTests
         _ledger.Single(documentId).Attempts[^1].Should().BeEquivalentTo(new
         {
             Stage = ProcessingStage.Rerun,
-            Note = "Rerun by Ana: sent to ingest-queue.",
+            Note = $"Rerun {runId:D} by Ana: sent to ingest-queue.",
         });
+    }
+
+    [Fact]
+    public async Task Rerun_asked_twice_with_the_same_run_id_sends_one_message_and_writes_one_attempt()
+    {
+        var (documentId, _) = await DeadLetteredAtExtractAsync();
+        var runId = Guid.CreateVersion7();
+
+        var first = await _actions.RerunAsync(documentId, runId, "Ana", Ct);
+        var second = await _actions.RerunAsync(documentId, runId, "Ana", Ct);
+
+        first.Rerun!.AlreadyRun.Should().BeFalse();
+        second.Outcome.Should().Be(OperatorOutcome.Done);
+        second.Rerun.Should().BeEquivalentTo(
+            new { RunId = runId, DocumentId = documentId, Queue = "ingest-queue", AlreadyRun = true, Detail = "Sent to ingest-queue." },
+            "a repeat answers with what the first run did");
+        _queues.Sent[PipelineQueue.Ingest].Should().ContainSingle();
+        _ledger.Single(documentId).Attempts.Should().ContainSingle(a => a.Stage == ProcessingStage.Rerun);
+    }
+
+    [Fact]
+    public async Task A_new_run_id_reruns_the_document_again()
+    {
+        var (documentId, _) = await DeadLetteredAtExtractAsync();
+
+        await _actions.RerunAsync(documentId, Guid.CreateVersion7(), "Ana", Ct);
+        var again = await _actions.RerunAsync(documentId, Guid.CreateVersion7(), "Ana", Ct);
+
+        again.Rerun!.AlreadyRun.Should().BeFalse("a different run id is a different decision by the operator");
+        _queues.Sent[PipelineQueue.Ingest].Should().HaveCount(2);
+        _ledger.Single(documentId).Attempts.Count(a => a.Stage == ProcessingStage.Rerun).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_rerun_that_fails_gives_its_run_id_back()
+    {
+        var (documentId, _) = await DeadLetteredAtExtractAsync();
+        var runId = Guid.CreateVersion7();
+        _queues.FailOnSend = 1;
+
+        var failing = () => _actions.RerunAsync(documentId, runId, "Ana", Ct);
+        await failing.Should().ThrowAsync<InvalidOperationException>();
+        _queues.FailOnSend = null;
+
+        var retry = await _actions.RerunAsync(documentId, runId, "Ana", Ct);
+
+        retry.Rerun!.AlreadyRun.Should().BeFalse("the first try sent nothing, so the same run id still works");
+        _queues.Sent[PipelineQueue.Ingest].Should().ContainSingle();
+        _ledger.Single(documentId).Attempts.Should().ContainSingle(a => a.Stage == ProcessingStage.Rerun);
     }
 
     [Fact]
@@ -248,7 +300,7 @@ public class OperatorActionsTests
     {
         var documentId = await DeadLetteredAtMatchAsync();
 
-        await _actions.RerunAsync(documentId, "Ana", Ct);
+        await _actions.RerunAsync(documentId, Guid.CreateVersion7(), "Ana", Ct);
 
         _queues.Sent[PipelineQueue.Ingest].Should().BeEmpty();
         OperatorActions.Parse(PipelineQueue.Match, _queues.Sent[PipelineQueue.Match].Should().ContainSingle().Subject)!
@@ -263,7 +315,7 @@ public class OperatorActionsTests
         var (documentId, _) = await DeadLetteredAtExtractAsync();
         await _actions.QuarantineAsync(documentId, "reason", "Ana", Ct);
 
-        (await _actions.RerunAsync(documentId, "Ana", Ct)).Outcome.Should().Be(OperatorOutcome.Conflict);
+        (await _actions.RerunAsync(documentId, Guid.CreateVersion7(), "Ana", Ct)).Outcome.Should().Be(OperatorOutcome.Conflict);
         _queues.Sent[PipelineQueue.Ingest].Should().BeEmpty();
     }
 

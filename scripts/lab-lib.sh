@@ -27,19 +27,22 @@ lab_login() {
   [ -n "$LAB_TOKEN" ] || lab_fail "sign-in as $LAB_OPERATOR_EMAIL failed: $response"
 }
 
-# lab_call METHOD PATH [JSON BODY]: prints the answer, fails on an HTTP error.
+# lab_call METHOD PATH [JSON BODY] [IDEMPOTENCY KEY]: prints the answer, fails on an HTTP error.
+# Redrive and rerun need the key: the same key a second time does nothing.
 lab_call() {
   lab_login
   method="$1"
   path="$2"
   body="${3:-}"
+  key="${4:-}"
   out=$(mktemp)
   if [ -n "$body" ]; then
     status=$(curl -sS -o "$out" -w '%{http_code}' -X "$method" "$SETTLEDESK_URL$path" \
-      -H "Authorization: Bearer $LAB_TOKEN" -H 'Content-Type: application/json' -d "$body")
+      -H "Authorization: Bearer $LAB_TOKEN" -H 'Content-Type: application/json' \
+      ${key:+-H "Idempotency-Key: $key"} -d "$body")
   else
     status=$(curl -sS -o "$out" -w '%{http_code}' -X "$method" "$SETTLEDESK_URL$path" \
-      -H "Authorization: Bearer $LAB_TOKEN")
+      -H "Authorization: Bearer $LAB_TOKEN" ${key:+-H "Idempotency-Key: $key"})
   fi
   cat "$out"
   echo

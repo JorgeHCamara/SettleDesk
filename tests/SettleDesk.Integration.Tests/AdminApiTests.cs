@@ -70,9 +70,15 @@ public sealed class AdminApiTests(SqlServerFixture sql) : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string? email, object? body = null)
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string url, string? email, object? body = null, Guid? idempotencyKey = null)
     {
         using var request = new HttpRequestMessage(method, url);
+        if (idempotencyKey is { } key)
+        {
+            request.Headers.Add("Idempotency-Key", key.ToString("D"));
+        }
+
         if (body is not null)
         {
             request.Content = JsonContent.Create(body);
@@ -168,14 +174,14 @@ public sealed class AdminApiTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Redrive_needs_the_confirmation_word_and_a_run_id()
+    public async Task Redrive_needs_the_confirmation_word_and_an_idempotency_key()
     {
         await DeadLetterAsync();
 
         using var noWord = await SendAsync(
-            HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, new RedriveRequest("yes", Guid.CreateVersion7()));
+            HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, new RedriveRequest("yes"), Guid.CreateVersion7());
         using var noRun = await SendAsync(
-            HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, new RedriveRequest("REDRIVE", null));
+            HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, new RedriveRequest("REDRIVE"));
 
         noWord.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         noRun.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -187,10 +193,11 @@ public sealed class AdminApiTests(SqlServerFixture sql) : IAsyncLifetime
     public async Task Redrive_posted_twice_with_the_same_run_id_moves_the_message_once()
     {
         var documentId = await DeadLetterAsync();
-        var request = new RedriveRequest("REDRIVE", Guid.CreateVersion7());
+        var request = new RedriveRequest("REDRIVE");
+        var runId = Guid.CreateVersion7();
 
-        using var first = await SendAsync(HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, request);
-        using var second = await SendAsync(HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, request);
+        using var first = await SendAsync(HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, request, runId);
+        using var second = await SendAsync(HttpMethod.Post, "/api/admin/dead-letters/ingest/redrive", Operator, request, runId);
 
         (await first.Content.ReadFromJsonAsync<RedriveResultDto>(Ct)).Should().BeEquivalentTo(new { Moved = 1, AlreadyRun = false });
         (await second.Content.ReadFromJsonAsync<RedriveResultDto>(Ct)).Should().BeEquivalentTo(new { Moved = 0, AlreadyRun = true });
@@ -201,6 +208,43 @@ public sealed class AdminApiTests(SqlServerFixture sql) : IAsyncLifetime
         document!.Status.Should().Be("RECEIVED");
         document.Attempts.Should().ContainSingle(a => a.Stage == "Redrive")
             .Which.Note.Should().Contain("by Ana", "the ledger says who redrove");
+    }
+
+    [Fact]
+    public async Task Rerun_needs_an_idempotency_key()
+    {
+        var documentId = await DeadLetterAsync();
+        var url = $"/api/admin/documents/{documentId:D}/rerun";
+
+        using var noKey = await SendAsync(HttpMethod.Post, url, Operator);
+        using var emptyKey = await SendAsync(HttpMethod.Post, url, Operator, idempotencyKey: Guid.Empty);
+
+        noKey.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        emptyKey.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _queues.Sent[PipelineQueue.Ingest].Should().BeEmpty();
+        _queues.DeadLetterCount(PipelineQueue.Ingest).Should().Be(1);
+        _ledger.Single(documentId).Attempts.Should().NotContain(a => a.Stage == ProcessingStage.Rerun);
+    }
+
+    [Fact]
+    public async Task Rerun_posted_twice_with_the_same_key_sends_one_message_and_writes_one_Rerun_attempt()
+    {
+        var documentId = await DeadLetterAsync();
+        var url = $"/api/admin/documents/{documentId:D}/rerun";
+        var key = Guid.CreateVersion7();
+
+        using var first = await SendAsync(HttpMethod.Post, url, Operator, idempotencyKey: key);
+        using var second = await SendAsync(HttpMethod.Post, url, Operator, idempotencyKey: key);
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await first.Content.ReadFromJsonAsync<RerunResultDto>(Ct)).Should().BeEquivalentTo(
+            new { RunId = key, DocumentId = documentId, Queue = "ingest-queue", AlreadyRun = false });
+        (await second.Content.ReadFromJsonAsync<RerunResultDto>(Ct)).Should().BeEquivalentTo(
+            new { RunId = key, DocumentId = documentId, Queue = "ingest-queue", AlreadyRun = true });
+        _queues.Sent[PipelineQueue.Ingest].Should().ContainSingle("one click is one message, however often it is posted");
+        _ledger.Single(documentId).Attempts.Should().ContainSingle(a => a.Stage == ProcessingStage.Rerun)
+            .Which.Note.Should().Contain("by Ana");
     }
 
     [Fact]
@@ -218,9 +262,11 @@ public sealed class AdminApiTests(SqlServerFixture sql) : IAsyncLifetime
         _store.Keys.Should().ContainSingle().Which.Should().StartWith("quarantine/");
         _queues.DeadLetterCount(PipelineQueue.Ingest).Should().Be(0);
 
-        using var rerun = await SendAsync(HttpMethod.Post, $"/api/admin/documents/{documentId:D}/rerun", Operator);
+        using var rerun = await SendAsync(
+            HttpMethod.Post, $"/api/admin/documents/{documentId:D}/rerun", Operator, idempotencyKey: Guid.CreateVersion7());
         rerun.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        using var unknown = await SendAsync(HttpMethod.Post, $"/api/admin/documents/{Guid.CreateVersion7():D}/rerun", Operator);
+        using var unknown = await SendAsync(
+            HttpMethod.Post, $"/api/admin/documents/{Guid.CreateVersion7():D}/rerun", Operator, idempotencyKey: Guid.CreateVersion7());
         unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 

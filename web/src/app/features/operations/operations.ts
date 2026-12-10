@@ -53,6 +53,9 @@ export class Operations {
     return `${queue}-dlq`;
   }
 
+  /** The Idempotency-Key of a rerun whose outcome is not known yet, by document. */
+  private readonly rerunKeys = new Map<string, string>();
+
   protected askRedrive(queue: PipelineQueue): void {
     this.actionError.set(null);
     this.redriveDraft.set({ queue, runId: crypto.randomUUID(), typed: '' });
@@ -78,9 +81,25 @@ export class Operations {
   }
 
   protected rerun(letter: DeadLetter): void {
-    if (letter.documentId && !this.busy()) {
-      this.run(this.operations.rerun(letter.documentId), 'The document could not be rerun. Try again.', (result) => result.detail);
+    const documentId = letter.documentId;
+    if (!documentId || this.busy()) {
+      return;
     }
+
+    // One key per click. It is kept while the outcome is unknown (a timeout, a lost answer),
+    // so clicking again repeats the same rerun instead of starting a second one.
+    const runId = this.rerunKeys.get(documentId) ?? crypto.randomUUID();
+    this.rerunKeys.set(documentId, runId);
+    this.run(
+      this.operations.rerun(documentId, runId),
+      'The document could not be rerun. Try again; the same rerun is repeated, not a second one.',
+      (result) => {
+        this.rerunKeys.delete(documentId);
+        return result.alreadyRun
+          ? `Document ${documentId} had already been rerun by this request. Nothing more was sent.`
+          : `Document ${documentId}: ${result.detail}`;
+      },
+    );
   }
 
   protected askQuarantine(letter: DeadLetter): void {

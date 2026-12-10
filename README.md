@@ -163,6 +163,22 @@ everything off, quarantines what was dead-lettered and empties both dead-letter 
 The scripts are in `scripts/` and need only `sh` and `curl`. Two incidents written from
 running the lab are in [docs/incidents](docs/incidents).
 
+The endpoints behind those pages, all for the role Operator:
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/admin/queues` | Depth of both queues and both dead-letter queues |
+| `GET /api/admin/dead-letters/{ingest\|match}` | The messages of a dead-letter queue, with the document's ledger status and last error |
+| `POST /api/admin/dead-letters/{ingest\|match}/redrive` | Sends them back. Body `{"confirm":"REDRIVE"}`, header `Idempotency-Key` |
+| `GET /api/admin/documents/{id}` | One document's ledger with every attempt |
+| `POST /api/admin/documents/{id}/rerun` | Sends one document through its stage again. Header `Idempotency-Key` |
+| `POST /api/admin/documents/{id}/quarantine` | Sets a document aside. Body `{"reason":"..."}` |
+| `GET /lab-api/state`, `POST /lab-api/failures/{name}`, `POST /lab-api/reset` | The practice failures, served by the failure injector |
+
+`Idempotency-Key` is a GUID made once per click. The same key again does nothing and
+answers `"alreadyRun": true`, so a double click or a retry after a timeout cannot run a
+redrive or a rerun twice.
+
 ## Stack
 
 | Area | Choice |

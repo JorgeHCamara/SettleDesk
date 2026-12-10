@@ -115,10 +115,10 @@ describe('Operations', () => {
     await fixture.whenStable();
 
     const request = http.expectOne('/api/admin/dead-letters/ingest/redrive');
-    const body = request.request.body as { confirm: string; runId: string };
-    expect(body.confirm).toBe('REDRIVE');
-    expect(body.runId).toMatch(/^[0-9a-f-]{36}$/);
-    request.flush({ runId: body.runId, queue: 'ingest-dlq', moved: 1, alreadyRun: false });
+    expect(request.request.body).toEqual({ confirm: 'REDRIVE' });
+    const runId = request.request.headers.get('Idempotency-Key')!;
+    expect(runId).toMatch(/^[0-9a-f-]{36}$/);
+    request.flush({ runId, queue: 'ingest-dlq', moved: 1, alreadyRun: false });
     await fixture.whenStable();
     await flushLists([]);
 
@@ -134,14 +134,14 @@ describe('Operations', () => {
 
     button('Redrive now').click();
     const first = http.expectOne('/api/admin/dead-letters/ingest/redrive');
-    const runId = (first.request.body as { runId: string }).runId;
+    const runId = first.request.headers.get('Idempotency-Key')!;
     first.flush('gateway', { status: 504, statusText: 'Gateway Timeout' });
     await fixture.whenStable();
     expect(element.querySelector('.operations__error')!.textContent).toContain('The redrive failed.');
 
     button('Redrive now').click();
     const second = http.expectOne('/api/admin/dead-letters/ingest/redrive');
-    expect((second.request.body as { runId: string }).runId).toBe(runId);
+    expect(second.request.headers.get('Idempotency-Key')).toBe(runId);
     second.flush({ runId, queue: 'ingest-dlq', moved: 0, alreadyRun: true });
     await fixture.whenStable();
     await flushLists([]);
@@ -167,6 +167,44 @@ describe('Operations', () => {
     await flushLists([]);
 
     expect(element.querySelector('[role=status]')!.textContent).toContain(`Document ${DOCUMENT_ID} quarantined.`);
+  });
+
+  it('reruns with one Idempotency-Key per click and a new one for the next click', async () => {
+    await flushLists();
+    button('Rerun').click();
+    const first = http.expectOne(`/api/admin/documents/${DOCUMENT_ID}/rerun`);
+    const firstKey = first.request.headers.get('Idempotency-Key')!;
+    expect(firstKey).toMatch(/^[0-9a-f-]{36}$/);
+    first.flush({ runId: firstKey, documentId: DOCUMENT_ID, queue: 'ingest-queue', alreadyRun: false, detail: 'Sent to ingest-queue.' });
+    await fixture.whenStable();
+    await flushLists();
+    expect(element.querySelector('[role=status]')!.textContent).toContain('Sent to ingest-queue.');
+
+    button('Rerun').click();
+    const second = http.expectOne(`/api/admin/documents/${DOCUMENT_ID}/rerun`);
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    second.flush({ runId: 'x', documentId: DOCUMENT_ID, queue: 'ingest-queue', alreadyRun: false, detail: 'Sent to ingest-queue.' });
+    await fixture.whenStable();
+    await flushLists();
+  });
+
+  it('repeats the same rerun, with the same key, when the answer was lost', async () => {
+    await flushLists();
+    button('Rerun').click();
+    const first = http.expectOne(`/api/admin/documents/${DOCUMENT_ID}/rerun`);
+    const key = first.request.headers.get('Idempotency-Key')!;
+    first.flush('gateway', { status: 504, statusText: 'Gateway Timeout' });
+    await fixture.whenStable();
+    expect(element.querySelector('.operations__error')!.textContent).toContain('could not be rerun');
+
+    button('Rerun').click();
+    const second = http.expectOne(`/api/admin/documents/${DOCUMENT_ID}/rerun`);
+    expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+    second.flush({ runId: key, documentId: DOCUMENT_ID, queue: 'ingest-queue', alreadyRun: true, detail: 'Sent to ingest-queue.' });
+    await fixture.whenStable();
+    await flushLists();
+
+    expect(element.querySelector('[role=status]')!.textContent).toContain('had already been rerun by this request');
   });
 
   it('reruns a document and shows what the API says when it refuses', async () => {

@@ -88,7 +88,7 @@ Two causes, one behind the other.
 | # | Action | Owner | Status |
 |---|---|---|---|
 | 1 | RB-002: add the cases "no error, status `EXTRACTING` or `RECEIVED`" and "Timeout on everything: redrive and judge what comes back". | Ana | Done in the Phase 5 PR. |
-| 2 | Extract and match functions: stop taking the next message of a batch when too little time is left, and report it back to the queue, so one slow document cannot get the function killed with others in flight. | Engineering | Open |
+| 2 | Extract and match functions: stop taking the next message of a batch when too little time is left, and report it back to the queue, so one slow document cannot get the function killed with others in flight. | Engineering | Done in the Phase 5 PR after the drill (`InvocationBudget`): a message is started only with 3 s or more of the invocation left. Covered by tests; the drill was not repeated with it. |
 | 3 | Shorten Grafana's start on a new volume, or document the wait in the README, so the first minutes after `make up` are not blind. | Engineering | Open |
 | 4 | Ask Northshore Brokerage for a readable copy of the quarantined file. In the drill the file came from the lab script, so there is nobody to ask. | Ana | Not applicable to the drill |
 | 5 | Decide whether a document left at `EXTRACTING` with its message in a dead-letter queue should be shown as **Needs attention** on the upload page. | Marcus | Open |

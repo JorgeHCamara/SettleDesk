@@ -9,10 +9,13 @@ namespace SettleDesk.Api.Endpoints;
 /// <summary>
 /// The operator's tools under /api/admin: queue depths, the dead-letter queues, redrive,
 /// rerun and quarantine. Operator role only; Traefik also checks the token at the edge.
+/// The two endpoints that start work, redrive and rerun, need an Idempotency-Key header
+/// (a GUID, new per click): the same key a second time does nothing and says so.
 /// </summary>
 internal static class AdminEndpoints
 {
     public const int ReasonMaxLength = 300;
+    public const string IdempotencyKeyHeader = "Idempotency-Key";
 
     public static IEndpointRouteBuilder MapAdminEndpoints(this IEndpointRouteBuilder api)
     {
@@ -36,7 +39,7 @@ internal static class AdminEndpoints
 
         admin.MapPost("/dead-letters/{queue}/redrive", RedriveAsync)
             .WithName("RedriveDeadLetters")
-            .WithSummary("Moves every message back to its queue. Needs confirm 'REDRIVE' and a run id; a run id works once.")
+            .WithSummary("Moves every message back to its queue. Needs confirm 'REDRIVE' and an Idempotency-Key header (the run id); a key works once.")
             .Produces<RedriveResultDto>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -48,10 +51,11 @@ internal static class AdminEndpoints
             .Produces<LedgerDocumentDto>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        admin.MapPost("/documents/{id:guid}/rerun", async (Guid id, ClaimsPrincipal user, OperatorActions actions, CancellationToken ct) =>
-                ToResult(await actions.RerunAsync(id, Actor(user), ct)))
+        admin.MapPost("/documents/{id:guid}/rerun", RerunAsync)
             .WithName("RerunDocument")
-            .WithSummary("Sends one document through the stage it is waiting for.")
+            .WithSummary("Sends one document through the stage it is waiting for. Needs an Idempotency-Key header; a key works once per document.")
+            .Produces<RerunResultDto>()
+            .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -65,8 +69,20 @@ internal static class AdminEndpoints
         return api;
     }
 
+    private static async Task<IResult> RerunAsync(
+        Guid id, HttpRequest http, ClaimsPrincipal user, OperatorActions actions, CancellationToken ct)
+    {
+        if (!TryReadKey(http, out var runId))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [IdempotencyKeyHeader] = [KeyRequired] });
+        }
+
+        var result = await actions.RerunAsync(id, runId, Actor(user), ct);
+        return result.Rerun is { } rerun ? Results.Ok(rerun) : ToResult(new OperatorResult(result.Outcome, result.Detail));
+    }
+
     private static async Task<IResult> RedriveAsync(
-        string queue, RedriveRequest request, ClaimsPrincipal user, OperatorActions actions, CancellationToken ct)
+        string queue, RedriveRequest request, HttpRequest http, ClaimsPrincipal user, OperatorActions actions, CancellationToken ct)
     {
         if (!TryParseQueue(queue, out var parsed))
         {
@@ -79,15 +95,20 @@ internal static class AdminEndpoints
             errors["confirm"] = [$"Type {OperatorActions.RedriveConfirmation} to confirm the redrive."];
         }
 
-        if (request.RunId is null || request.RunId == Guid.Empty)
+        if (!TryReadKey(http, out var runId))
         {
-            errors["runId"] = ["A run id (a new GUID per redrive) is required."];
+            errors[IdempotencyKeyHeader] = [KeyRequired];
         }
 
         return errors.Count > 0
             ? Results.ValidationProblem(errors)
-            : Results.Ok(await actions.RedriveAsync(parsed, request.RunId!.Value, Actor(user), ct));
+            : Results.Ok(await actions.RedriveAsync(parsed, runId, Actor(user), ct));
     }
+
+    private const string KeyRequired = "Send an Idempotency-Key header holding a new GUID for each redrive or rerun. The same key again does nothing.";
+
+    private static bool TryReadKey(HttpRequest request, out Guid key) =>
+        Guid.TryParse(request.Headers[IdempotencyKeyHeader].ToString(), out key) && key != Guid.Empty;
 
     private static async Task<IResult> QuarantineAsync(
         Guid id, QuarantineRequest request, ClaimsPrincipal user, OperatorActions actions, CancellationToken ct)

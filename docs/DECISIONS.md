@@ -742,13 +742,36 @@ start unless `Lab:Enabled` is `true`.
 **Consequences.** Inside the compose network the injector trusts a header, so another
 container could call it directly. That is accepted for a local practice tool.
 
-## ADR-0043: Redrive is idempotent by run id, and every operator action is in the ledger
+## ADR-0043: Redrive and rerun are idempotent by run id, and every operator action is in the ledger
 
-**Decision.** `POST /api/admin/dead-letters/{queue}/redrive` needs the word `REDRIVE` and
-a run id (a GUID the client makes once per confirmation). The run id is claimed in the
-idempotency table (`redrive:<dlq>:<runId>`) before anything moves; the same request a
-second time moves nothing and answers `alreadyRun: true`. A run that fails half way gives
-its claim back, so the same id finishes the rest. Each message is sent to the source
+**Decision.** The two admin endpoints that start work need an `Idempotency-Key` header
+holding a GUID the client makes once per click. That GUID is the run id. Without it the
+API answers 400 and does nothing.
+
+`POST /api/admin/dead-letters/{queue}/redrive` also needs the word `REDRIVE` in the body.
+The run id is claimed in the idempotency table (`redrive:<dlq>:<runId>`) before anything
+moves; the same request a second time moves nothing and answers `alreadyRun: true`. A run
+that fails half way gives its claim back, so the same id finishes the rest.
+
+`POST /api/admin/documents/{id}/rerun` claims `rerun:<documentId>:<runId>` before it
+removes a dead letter, sends a message or writes to the ledger. The same key a second time
+(a double click, a retry after a timeout, a script run twice, two operators replaying one
+request) sends nothing and writes nothing, and answers 200 with `alreadyRun: true` and the
+queue the first run sent to, read back from the `Rerun` attempt that carries the run id. A
+rerun that fails gives its claim back. A new key is a new decision and reruns again; the
+stage's own idempotency key still stops a second invoice. The operator console keeps one
+key per click, and keeps it while the outcome is unknown, so a retry repeats the same rerun.
+*Added after Jorge's review of PR #13: rerun had no key, and only the console's busy flag
+stood between a double click and two messages.*
+
+The run id was first sent in the redrive body. It moved to the header so that both
+endpoints follow one rule, the one the build prompt gives for job-triggering endpoints, and
+a client cannot forget it in one place and not the other. The confirmation word stays in
+the body because it is input from a person, not a property of the request.
+
+Quarantine takes no key: it is idempotent by its outcome (asking twice changes nothing
+more). The lab endpoints under `/lab-api` take none either. Their switches set a state, and
+the ones that upload practice documents are meant to add more each time they are called. Each message is sent to the source
 queue first and deleted from the dead-letter queue second. Should the process stop in
 between, the message exists twice and the stage's own idempotency key drops the copy,
 which is why no redrive, however often it is repeated, can make a second invoice.

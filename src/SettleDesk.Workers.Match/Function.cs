@@ -43,8 +43,17 @@ public sealed partial class Function(IServiceProvider services)
         var failures = new List<SQSBatchResponse.BatchItemFailure>();
         foreach (var record in sqsEvent.Records ?? [])
         {
+            // Too little of the invocation is left for this message: it goes back to the queue
+            // untouched, instead of being cut off halfway when the function is killed.
+            if (!InvocationBudget.CanStart(context.RemainingTime))
+            {
+                LogNotStarted(_logger, record.MessageId, context.RemainingTime.TotalSeconds);
+                failures.Add(new SQSBatchResponse.BatchItemFailure { ItemIdentifier = record.MessageId });
+                continue;
+            }
+
             // Stop a little before the Lambda timeout so the ledger write of a failure still fits.
-            using var timeout = new CancellationTokenSource(Remaining(context));
+            using var timeout = new CancellationTokenSource(InvocationBudget.WorkTime(context.RemainingTime));
             try
             {
                 await ProcessAsync(record, timeout.Token);
@@ -115,11 +124,8 @@ public sealed partial class Function(IServiceProvider services)
             ? count
             : 1;
 
-    private static TimeSpan Remaining(ILambdaContext context)
-    {
-        var remaining = context.RemainingTime - TimeSpan.FromSeconds(2);
-        return remaining > TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Message {MessageId} not started: {RemainingSeconds:F1} s of the invocation left; it goes back to the queue")]
+    private static partial void LogNotStarted(ILogger logger, string messageId, double remainingSeconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Message {MessageId} failed and is reported back to the queue")]
     private static partial void LogMessageFailed(ILogger logger, Exception exception, string messageId);

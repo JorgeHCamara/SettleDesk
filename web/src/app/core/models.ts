@@ -182,6 +182,15 @@ export interface RedriveResult {
   alreadyRun: boolean;
 }
 
+/** The answer to a rerun. alreadyRun: this key was used before for the document, nothing was sent again. */
+export interface RerunResult {
+  runId: string;
+  documentId: string;
+  queue: string | null;
+  alreadyRun: boolean;
+  detail: string;
+}
+
 export interface LedgerAttempt {
   at: string;
   stage: string;

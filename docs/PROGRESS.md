@@ -446,10 +446,48 @@ Checks that need the pinned LocalStack image and therefore a token. With `.env` 
 - The lab reset left the match consumer disabled in LocalStack 4.4.0; the consumer control
   now only updates a mapping in the other state (ADR-0047).
 - The timeout drill showed that one slow document can get the function killed with other
-  messages of its batch in flight. They lose a delivery without a ledger entry. Not fixed;
-  follow-up 2 in INC-017 and listed under Open issues.
+  messages of its batch in flight. They lose a delivery without a ledger entry. Fixed after
+  the drill, see "After the review" below.
 - Grafana needed 6 minutes to start on a new volume in the second run; nothing is evaluated
   until then.
+
+**After the review** (comment by JorgeHCamara on PR #13, 2026-12-10)
+
+- Required fix: rerun is now idempotent on the server. `POST /api/admin/documents/{id}/rerun`
+  needs an `Idempotency-Key` header, claims `rerun:<documentId>:<key>` before anything is
+  sent, and answers a repeat with `alreadyRun: true` and the first run's queue. Redrive's run
+  id moved from the body to the same header, so both job-triggering endpoints follow one rule
+  (ADR-0043, extended). The operator console makes one key per click and keeps it while the
+  outcome is unknown; `scripts/redrive-dlq.sh` sends the header.
+- Tests: `Rerun_posted_twice_with_the_same_key_sends_one_message_and_writes_one_Rerun_attempt`
+  and `Rerun_needs_an_idempotency_key` over HTTP, three more in `OperatorActionsTests` (same
+  run id twice, a new run id, a failed rerun gives its run id back), two in the console spec.
+- The README now lists the real admin and lab paths.
+- Also done, not asked for: follow-up 2 of INC-017. Both workers start a message only with 3 s
+  or more of the invocation left (`InvocationBudget`); otherwise the message goes back to the
+  queue untouched. Unit tests and
+  `A_message_is_not_started_when_the_invocation_is_almost_over`.
+
+| Check | Result |
+| --- | --- |
+| `dotnet build` | Passed, 0 warnings, 0 errors |
+| `dotnet test` | Passed, 424 of 424, 0 skipped |
+| `ng build`, `ng test --watch=false` | Passed; 90 of 90 in 11 files |
+| `sh -n` on the changed scripts | Passed |
+| gitleaks (staged files) | Passed, no leaks found |
+
+Not run again after these changes: the Playwright tests and the lab drills, so the new
+header was not sent to a running stack by the console or by `scripts/redrive-dlq.sh`. The API
+side is covered over HTTP by `AdminApiTests`, the console by its spec, and the script's
+header expansion was checked in `sh`.
+
+Two things about these runs. Docker Desktop restarted during the first attempt and killed
+both suites; a first full .NET run after that failed all 8 LocalStack-backed tests at 0 ms
+in their fixture, against the LocalStack container left over from the killed run. With that
+container restarted the same tests passed, and the figures above are from the next full
+run. The web tests needed `--cpus 4` on the container: with another project's containers
+busy on the machine, three runs each lost one or more test files to "Failed to start forks
+worker" while every test that ran passed.
 
 ## Open issues
 
@@ -465,9 +503,9 @@ Checks that need the pinned LocalStack image and therefore a token. With `.env` 
 - With the pinned image, also run the lab once (Phase 5, "Not verified"): `make lab-timeout`
   against the deployed extract function (10 s limit) and `make lab-backlog` against the real
   event source mappings.
-- One slow document can get a function killed with other messages of its batch in flight;
-  they lose a delivery without a ledger entry (INC-017, follow-up 2). The redrive recovers
-  them.
+- The batch time budget (`InvocationBudget`, INC-017 follow-up 2) is covered by tests but the
+  timeout drill was not repeated with it. A message that is not started still loses a
+  delivery; only the function kill and the half-written ledger are gone.
 - `match-dlq-not-empty` has never fired; it shares its expression with the ingest rule.
 - Grafana needed 6 minutes to start on a new volume in one run (INC-017, follow-up 3).
 - The Claude extractor has only run against a stubbed HTTP handler.
