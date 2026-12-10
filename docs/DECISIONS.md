@@ -37,6 +37,18 @@ Added on 2026-12-09 for Phase 1:
 | LocalStack | `localstack/localstack:2026.11.2` | Docker Hub tags |
 | AWS CLI (bootstrap) | `amazon/aws-cli:2.43.5` | Docker Hub tags |
 
+Added on 2026-12-09 for Phase 2:
+
+| Item | Verified value | Source |
+| --- | --- | --- |
+| AWSSDK.S3 / AWSSDK.SQS / AWSSDK.DynamoDBv2 | 4.1.4.2 / 4.1.0.5 / 4.1.0.6 | nuget.org |
+| Amazon.Lambda.Core / .SQSEvents / .Serialization.SystemTextJson | 3.4.0 / 3.0.1 / 3.0.1 | nuget.org |
+| PdfPig | 0.1.16 | nuget.org |
+| Microsoft.Extensions.Logging.Abstractions / .Configuration.EnvironmentVariables | 10.0.16 | nuget.org |
+| Serilog.Extensions.Logging / Serilog.Sinks.Console | 10.0.0 / 6.1.2 | nuget.org |
+| Testcontainers.LocalStack | 4.17.0 | nuget.org |
+| Lambda base image used for the ad hoc run (not in the repo) | `public.ecr.aws/lambda/dotnet:10` | Amazon ECR Public gallery |
+
 Not yet verified (deferred to the phase that first uses them): the observability images
 (Phase 4) and the Terraform and provider versions (Phase 6).
 
@@ -273,3 +285,117 @@ committed by a person.
 variable the compose file reads. Real env files stay unreadable. A new env file with a
 name outside that list (for example `.env.staging`) is not covered, so add its name to the
 deny list before creating it.
+
+## ADR-0016: Sample PDFs come from a dependency-free Node script
+
+**Context.** Phase 2 needs three readable CTR-1042 documents and one corrupt PDF, for
+tests, the UI and incident INC-017. Binary files that nobody can regenerate drift from the
+story.
+
+**Decision.** `scripts/generate-sample-documents.mjs` writes the four files in
+`samples/documents` by hand-assembling PDF 1.4 objects (Helvetica, one page, "Label: value"
+lines). It has no dependencies and its output is byte-for-byte repeatable, so the PDFs are
+committed and `make samples` reproduces them. The corrupt file has a valid `%PDF-` header
+and a garbled body, so it passes the API's upload validation and fails in the worker.
+
+**Consequences.** The generator is Node because the web toolchain already requires it. The
+deterministic extractor is tested against these exact layouts and is not a general parser.
+
+## ADR-0017: Deterministic extractor with PdfPig behind `IDocumentExtractor`
+
+**Context.** The default extraction provider has to work offline and give the same answer
+every time.
+
+**Decision.** `DeterministicDocumentExtractor` (Application) takes page text from
+`IPdfTextReader` and applies label rules per document type. `PdfPigTextReader`
+(Infrastructure) is the only code that touches PdfPig 0.1.16 and turns any parser failure
+into `DocumentUnreadableException`. `ExtractedDocumentValidator` rejects results without a
+known document type, a document reference, a contract reference or a quantity. `Extraction:Provider=Claude` throws `NotSupportedException`
+until Phase 3 adds that provider.
+
+**Consequences.** This is structured field extraction, not retrieval. A document whose
+labels differ from the fixtures fails validation and takes the retry path, which is what
+the support lab needs.
+
+## ADR-0018: Storage key layout and what the API writes on upload
+
+**Decision.** Objects are stored as `incoming/{submissionId}/{documentId}.pdf`; the worker
+parses both ids back from the key, so the S3 event needs no extra metadata. `POST
+/api/submissions` writes the submission and documents to SQL Server, then a `RECEIVED`
+ledger item, then the object, then appends an `Upload` attempt without touching the
+status. Writing the ledger item before the object means the worker never sees an object
+without a ledger item.
+
+**Consequences.** If S3 rejects the object the API answers 503 and the document stays
+`RECEIVED` with no upload attempt. Nothing cleans that up yet; the reconciliation job in
+Phase 6 is the place for it.
+
+## ADR-0019: Ledger item shape, attempt trail and `NEEDS_ATTENTION`
+
+**Decision.** `settledesk-ledger` holds one item per document (partition key
+`documentId`). Every stage appends to an `attempts` list with `list_append(if_not_exists(...))`
+in a single `UpdateItem`, so concurrent writers do not lose entries. A failed extraction
+records the SQS `ApproximateReceiveCount` and the error, then rethrows so the message is
+reported in `batchItemFailures`. When the receive count reaches `Pipeline:MaxReceiveCount`
+(3, equal to the queue's `maxReceiveCount`), the same write sets `NEEDS_ATTENTION`. SQS
+moves the message to `ingest-dlq` on the next receive.
+
+An idempotency key (SHA-256 of bucket, key, version or ETag, and stage) is stored with
+each extraction. Phase 2 stores it; Phase 3 enforces it, so a redelivered S3 event
+currently extracts again.
+
+**Consequences.** The status can read `NEEDS_ATTENTION` up to one visibility timeout
+before the message is visible in the DLQ. The two numbers must stay equal; both come from
+configuration and the bootstrap script.
+
+## ADR-0020: Lambda timeout 10 s, visibility timeout 65 s, batch size 5
+
+**Decision.** The extract function gets a 10 s timeout and 512 MB. `ingest-queue` and
+`match-queue` use a 65 s visibility timeout (AWS asks for at least six times the function
+timeout; five seconds are added for the batch window). The event source mapping uses
+batch size 5 with `ReportBatchItemFailures`.
+
+**Consequences.** A document that cannot be read takes a little over two minutes to reach
+the DLQ locally (three receives, two visibility timeouts). The UI shows "Attempt n of 3
+failed. Trying again." in between.
+
+## ADR-0021: The bootstrap image packages and deploys the extract Lambda
+
+**Context.** `docker compose up` has to deploy the Lambda to LocalStack without a .NET SDK
+on the host.
+
+**Decision.** `infra/local/bootstrap/Dockerfile` is multi-stage: the SDK stage runs the
+`PackageLambda` target of `SettleDesk.Workers.Extract` (publish for `linux-x64`,
+framework-dependent, zipped to `extract.zip`), and the final stage is the pinned AWS CLI
+image with the zip and `bootstrap.sh`. The script is idempotent: it creates or updates the
+bucket, both queue pairs with redrive policies, three DynamoDB tables, the function
+(`dotnet10`), the event source mapping and the S3 notification for `incoming/`.
+
+**Consequences.** Changing worker code needs `docker compose up --build`. The match and
+reconcile functions will reuse the same stage in later phases.
+
+## ADR-0022: LocalStack tests skip without a token, with an endpoint override
+
+**Context.** The pinned `localstack/localstack:2026.11.2` image needs
+`LOCALSTACK_AUTH_TOKEN`. The machine this phase was built on has none.
+
+**Decision.** `LocalStackFixture` starts the pinned image through Testcontainers when
+`LOCALSTACK_AUTH_TOKEN` is set. When `SETTLEDESK_TEST_AWS_ENDPOINT` is set it uses that
+endpoint instead. With neither, the three pipeline tests report as skipped with a reason
+(`Assert.SkipWhen`) instead of failing or silently passing. The tests run the handler
+in-process against real S3, SQS and DynamoDB APIs and act as the event source mapping
+themselves; they do not deploy a Lambda.
+
+**Consequences.** In Phase 2 these tests passed only against the token-free community
+image `localstack/localstack:4.4.0`, which is not the pinned version. CI (Phase 6) must
+provide the token as a secret so the pinned image is used.
+
+## ADR-0023: Live status by polling
+
+**Decision.** The Upload and Document review pages poll `GET /api/submissions/{id}` and
+`GET /api/documents/{id}` every 2 s (`POLL_INTERVAL_MS`) and stop when every document is in
+a settled status. No WebSocket or server-sent events.
+
+**Consequences.** One small request per open page every two seconds while work is in
+flight, nothing once it settles. Good enough for a desk tool, and it works unchanged
+behind CloudFront and a Lambda Function URL, which do not hold connections open.

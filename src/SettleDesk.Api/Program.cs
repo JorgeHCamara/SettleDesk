@@ -21,6 +21,7 @@ builder.Services.AddSerilog((services, logger) => logger
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddPipelineInfrastructure(builder.Configuration);
 
 var jwtOptions = JwtOptions.FromConfiguration(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(jwtOptions);
@@ -78,5 +79,6 @@ app.MapOpenApi("/api/openapi/{documentName}.json").AllowAnonymous();
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
 api.MapTradeEndpoints();
+api.MapSubmissionEndpoints();
 
 app.Run();

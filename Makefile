@@ -66,6 +66,12 @@ web-build-docker: ## Install and build the Angular app in the pinned Node contai
 web-test-docker: ## Run Angular unit tests in the pinned Node container
 	$(DOCKER_RUN) -w /work/web $(NODE_IMAGE) sh -c "npm ci && npx ng test --watch=false"
 
+samples: ## Regenerate the sample PDFs in samples/documents (needs Node)
+	node scripts/generate-sample-documents.mjs
+
+samples-docker: ## Regenerate the sample PDFs in the pinned Node container
+	$(DOCKER_RUN) $(NODE_IMAGE) node scripts/generate-sample-documents.mjs
+
 secrets-scan: ## Scan the full git history for committed secrets
 	$(DOCKER_RUN) $(GITLEAKS_IMAGE) detect --source /work --config /work/.gitleaks.toml --redact --no-banner
 

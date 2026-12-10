@@ -8,6 +8,16 @@
   text-decoration: none;
 }
 
+.shell__nav {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.shell__link--active {
+  text-decoration: underline;
+  text-underline-offset: 0.3rem;
+}
+
 .shell__spacer {
   flex: 1;
 }

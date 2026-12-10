@@ -1,0 +1,123 @@
+<section class="upload" aria-labelledby="upload-heading">
+  <h1 id="upload-heading">Upload documents</h1>
+
+  @if (tracked(); as current) {
+    <p class="upload__lead">
+      @if (current.contractReference) {
+        Submission for <strong>{{ current.contractReference }}</strong>.
+      }
+      @if (working()) {
+        The documents are being read. This page updates on its own.
+      } @else {
+        Every document has been processed.
+      }
+    </p>
+    @if (working()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Documents are being processed" />
+    }
+    @if (trackingFailed()) {
+      <div class="upload__message" role="alert">
+        <p>The status could not be refreshed.</p>
+        <button matButton="outlined" type="button" (click)="resumeTracking()">Try again</button>
+      </div>
+    }
+
+    <ul class="upload__documents" aria-live="polite">
+      @for (document of current.documents; track document.documentId) {
+        <li class="upload__document">
+          <div class="upload__document-main">
+            <span class="upload__file-name">{{ document.fileName }}</span>
+            <app-status-chip [status]="document.status" />
+          </div>
+          @if (document.extraction; as fields) {
+            <p class="upload__summary">
+              {{ fields.documentReference }}
+              @if (fields.totalAmount !== null) {
+                · {{ fields.currency }} {{ fields.totalAmount | number: '1.2-2' }}
+              }
+              @if (fields.quantity !== null) {
+                · {{ fields.quantity | number: '1.0-4' }} {{ fields.quantityUnit }}s
+              }
+            </p>
+          }
+          @if (note(document); as text) {
+            <p class="upload__note">{{ text }}</p>
+          }
+          <a matButton [routerLink]="['/documents', document.documentId]">Review {{ document.fileName }}</a>
+        </li>
+      }
+    </ul>
+
+    <button matButton="outlined" type="button" (click)="startOver()">Upload more documents</button>
+  } @else if (trackingFailed()) {
+    <div class="upload__message" role="alert">
+      <p>The submission could not be loaded.</p>
+      <button matButton="outlined" type="button" (click)="resumeTracking()">Try again</button>
+      <button matButton type="button" (click)="startOver()">Start a new upload</button>
+    </div>
+  } @else if (trackedId()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the submission" />
+  } @else if (!canUpload()) {
+    <p class="upload__message">Only brokers and forwarders upload documents. You can review documents that were shared with you.</p>
+  } @else {
+    <p class="upload__lead">
+      Add up to {{ maxFiles }} PDF documents for one shipment: bill of lading, commercial invoice and packing list.
+    </p>
+
+    <div
+      class="upload__drop"
+      [class.upload__drop--active]="dragging()"
+      (dragover)="onDragOver($event)"
+      (dragleave)="dragging.set(false)"
+      (drop)="onDrop($event)"
+    >
+      <p id="drop-hint">Drag PDF files here, or</p>
+      <button matButton="outlined" type="button" aria-describedby="drop-hint" (click)="picker.click()">Choose files</button>
+      <input #picker class="upload__picker" type="file" accept="application/pdf,.pdf" multiple tabindex="-1" aria-hidden="true" (change)="onFilesPicked($event)" />
+    </div>
+
+    @if (rejections().length > 0) {
+      <ul class="upload__errors" role="alert">
+        @for (rejection of rejections(); track rejection) {
+          <li>{{ rejection }}</li>
+        }
+      </ul>
+    }
+
+    @if (files().length === 0) {
+      <p class="upload__message">No documents added yet.</p>
+    } @else {
+      <ul class="upload__documents" aria-label="Documents to upload">
+        @for (file of files(); track file.name) {
+          <li class="upload__document upload__document--pending">
+            <span class="upload__file-name">{{ file.name }}</span>
+            <span class="upload__size">{{ file.size / 1024 | number: '1.0-1' }} KB</span>
+            <button matButton type="button" [disabled]="uploading()" (click)="remove(file)">Remove {{ file.name }}</button>
+          </li>
+        }
+      </ul>
+    }
+
+    <mat-form-field class="upload__reference">
+      <mat-label>Contract reference (optional)</mat-label>
+      <input matInput name="contractReference" maxlength="32" placeholder="CTR-1042" [ngModel]="contractReference()" (ngModelChange)="contractReference.set($event)" />
+    </mat-form-field>
+
+    @if (uploadErrors().length > 0) {
+      <ul class="upload__errors" role="alert">
+        @for (error of uploadErrors(); track error) {
+          <li>{{ error }}</li>
+        }
+      </ul>
+    }
+
+    @if (uploading()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Uploading" />
+    }
+    <div>
+      <button matButton="filled" type="button" [disabled]="files().length === 0 || uploading()" (click)="upload()">
+        Upload {{ files().length }} {{ files().length === 1 ? 'document' : 'documents' }}
+      </button>
+    </div>
+  }
+</section>

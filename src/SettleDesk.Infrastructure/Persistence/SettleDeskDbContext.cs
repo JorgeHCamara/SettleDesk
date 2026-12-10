@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SettleDesk.Domain.Contracts;
 using SettleDesk.Domain.Counterparties;
 using SettleDesk.Domain.Deliveries;
+using SettleDesk.Domain.Documents;
 using SettleDesk.Domain.Users;
 
 namespace SettleDesk.Infrastructure.Persistence;
@@ -15,6 +16,10 @@ public sealed class SettleDeskDbContext(DbContextOptions<SettleDeskDbContext> op
     public DbSet<Delivery> Deliveries => Set<Delivery>();
 
     public DbSet<User> Users => Set<User>();
+
+    public DbSet<Submission> Submissions => Set<Submission>();
+
+    public DbSet<Document> Documents => Set<Document>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
