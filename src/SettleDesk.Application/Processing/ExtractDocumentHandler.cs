@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SettleDesk.Application.Documents;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Lab;
 using SettleDesk.Application.Observability;
 using SettleDesk.Contracts.Messages;
 using SettleDesk.Domain.Documents;
@@ -25,6 +26,7 @@ public sealed partial class ExtractDocumentHandler(
     IIdempotencyStore idempotency,
     IExtractionPublisher publisher,
     IMetrics metrics,
+    ILabFlags lab,
     PipelineOptions options,
     TimeProvider timeProvider,
     ILogger<ExtractDocumentHandler> logger)
@@ -75,6 +77,13 @@ public sealed partial class ExtractDocumentHandler(
                 },
                 cancellationToken);
 
+            // Practice failure "Lambda timeout": the stage waits past the function's deadline.
+            if ((await lab.CurrentAsync(cancellationToken)).ExtractDelaySeconds is > 0 and var delaySeconds)
+            {
+                LogLabDelay(logger, documentId, delaySeconds);
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds), timeProvider, cancellationToken);
+            }
+
             var extracted = await extractor.ExtractAsync(content, cancellationToken);
             var extractedAt = timeProvider.GetUtcNow();
 
@@ -99,8 +108,12 @@ public sealed partial class ExtractDocumentHandler(
             metrics.StageFinished(ProcessingStage.Extract, PipelineMetrics.OutcomeSucceeded, timeProvider.GetElapsedTime(started));
             LogExtracted(logger, documentId, extracted.DocumentType, extracted.DocumentReference, command.ReceiveCount);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException and not WorkInProgressException)
+        catch (Exception exception) when (exception is not WorkInProgressException)
         {
+            // The worker cancels a little before the function times out. That is a failed attempt
+            // like any other, and it is recorded on a token of its own because the caller's is spent.
+            using var recording = StageDeadline.ForRecording(exception, cancellationToken);
+            cancellationToken = recording.Token;
             metrics.StageFinished(ProcessingStage.Extract, PipelineMetrics.OutcomeFailed, timeProvider.GetElapsedTime(started));
             if (claimedKey is not null)
             {
@@ -119,19 +132,13 @@ public sealed partial class ExtractDocumentHandler(
                         ProcessingStage.Extract,
                         AttemptOutcome.Failed,
                         command.ReceiveCount,
-                        Describe(exception)),
+                        StageDeadline.Describe(exception, ErrorMaxLength)),
                 },
                 cancellationToken);
 
             LogFailed(logger, exception, documentId, command.ReceiveCount, options.MaxReceiveCount);
             throw;
         }
-    }
-
-    private static string Describe(Exception exception)
-    {
-        var message = $"{exception.GetType().Name}: {exception.Message}";
-        return message.Length <= ErrorMaxLength ? message : message[..ErrorMaxLength];
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ignored storage event for key {ObjectKey}: not a document upload")]
@@ -142,6 +149,9 @@ public sealed partial class ExtractDocumentHandler(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Extracted document {DocumentId} as {DocumentType} {DocumentReference} on delivery {ReceiveCount}")]
     private static partial void LogExtracted(ILogger logger, Guid documentId, string documentType, string documentReference, int receiveCount);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Practice failure: extraction of document {DocumentId} is delayed by {DelaySeconds} s")]
+    private static partial void LogLabDelay(ILogger logger, Guid documentId, int delaySeconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Extraction of document {DocumentId} failed on delivery {ReceiveCount} of {MaxReceiveCount}")]
     private static partial void LogFailed(ILogger logger, Exception exception, Guid documentId, int receiveCount, int maxReceiveCount);

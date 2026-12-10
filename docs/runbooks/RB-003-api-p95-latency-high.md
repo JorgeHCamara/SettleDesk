@@ -1,45 +1,73 @@
 # RB-003: api-p95-latency-high
 
+## Alert
+
 | | |
 |---|---|
-| Alert | `api-p95-latency-high` (Grafana, folder SettleDesk) |
+| Name | `api-p95-latency-high` (Grafana, folder SettleDesk) |
 | Severity | medium |
-| Fires when | the 95th percentile of API request duration is above 1 second over 5 minutes, for 5 minutes. Health checks and `/metrics` are excluded. |
+| Fires when | the 95th percentile of API request duration, over 5 minutes, has been above 1 s for 5 minutes. `/metrics` and the health routes are not counted. |
 | Rule | `obs/grafana/provisioning/alerting/rules.yml` |
+| Practice failure | Lab page, **3. Slow SQL**, or `make lab-slow-sql` |
 
-## What it means
+## Symptoms
 
-One request in twenty takes longer than a second. The API does little work of its own, so the time is almost always spent waiting: on SQL Server, on S3 or DynamoDB during an upload, or for a thread because the container is short of CPU.
+- Pages that read from the database load slowly; the settlement desk and the invoice list are the first to show it.
+- Nothing fails. Status codes stay 200, so `api-5xx-rate-high` stays quiet.
+- The pipeline is not affected: uploads already accepted are extracted and matched at the usual speed, because the workers do not go through the API.
 
-## Impact
+In the drill of 2026-12-10 every `GET /api/invoices` took about 2.01 s, the 95th percentile read 2.4 s, and the alert went pending 51 s after the delay was switched on and fired 5 minutes later.
 
-Pages feel slow; uploads may time out in the browser. Nothing is lost: the pipeline behind the API does not depend on API speed.
+## Dashboards to open
 
-## First look
+1. [API and edge](http://localhost:3000/d/settledesk-api/api-and-edge): **95th percentile duration** for the size of the problem, **Request duration** for which routes are slow, **Requests per second by route** for who is calling.
+2. [Database](http://localhost:3000/d/settledesk-db/database): **95th percentile command duration**, **Command duration by client** and **Slowest statements, 95th percentile**.
 
-1. Dashboard [API and edge](http://localhost:3000/d/settledesk-api/api-and-edge): **Request duration**, the `p95` line per route shows whether one route or all are slow.
-2. Dashboard [Database](http://localhost:3000/d/settledesk-db/database): **Command duration by client** and **Slowest statements**.
+## Loki queries
 
-## Diagnose
+Requests slower than a second, with route and trace id:
 
-1. One route slow, and a statement on the Database dashboard slow at the same times: it is that query. Note the statement summary.
-2. Only `POST /api/submissions` slow: the upload path. Check LocalStack (`make ps`, `docker compose logs localstack --since 10m`).
-3. Every route slow, database fast: the container is starved. `docker stats --no-stream` shows CPU and memory per container.
-4. Slow at Traefik but fast in the API (compare the two duration panels): the time is spent before the API; look at Traefik and at the rate limit (50 requests per second on `/api`).
+```logql
+{service="api"} |= "responded" | json | Elapsed > 1000
+```
 
-## Fix
+Database errors and timeouts seen by the API:
 
-1. Slow query: reproduce it against SQL Server, add the missing index as an EF Core migration, and ship it. As a stopgap `docker compose restart api` clears a bad cached plan only by accident; do not count on it.
-2. LocalStack or SQL Server unhealthy: `docker compose up -d localstack sqlserver` and wait for healthy.
-3. Starved container: give Docker more CPU or memory, or stop what else is running on the machine.
+```logql
+{service="api"} | level="Error" |~ "SqlException|timeout"
+```
 
-## Verify
+Whether a practice failure is on (it says so when it is switched):
 
-1. **95th percentile duration** on the API and edge dashboard is back under 1 s for 5 minutes and the alert returns to Normal.
+```logql
+{service="failure-injector"} |= "Practice failure"
+```
 
-## Afterwards
+## Classification
 
-If a query was the cause, record the statement and the index in `docs/DECISIONS.md` next to the migration.
+| What you see | It is |
+|---|---|
+| One or a few routes slow, and a statement on the Database dashboard slow at the same times | A slow query. In the drill the statement had no table in its summary and averaged 2.0 s, while every `SELECT` stayed near 1 ms: the time was a wait inside SQL Server, not the query itself. |
+| Only `POST /api/submissions` slow | The upload path: S3 or DynamoDB (LocalStack locally). |
+| Every route slow, database fast | The API container is short of CPU or memory. |
+| Slow at Traefik, fast in the API (compare **Edge: 95th percentile duration by router** with **Request duration**) | Time spent before the API: Traefik, or the rate limit of 50 requests per second on `/api`. |
+
+## Actions
+
+1. Check the lab first: `make lab-status`. If `slowSqlMilliseconds` is above 0, this is the practice failure. Turn it off with `make lab-slow-sql-off` or on the Lab page.
+2. Slow query: copy the statement from **Slowest statements**, run it against SQL Server with its plan, and add the missing index as an EF Core migration through a PR. Restarting the API is not a fix.
+3. Upload path slow: `make ps`, then `docker compose logs localstack --since 10m`. Bring it back with `docker compose up -d localstack`.
+4. Starved container: `docker stats --no-stream`. Give Docker more CPU or memory, or stop what else runs on the machine.
+
+## Verification
+
+1. A request is fast again: the Loki query for slow requests stops returning new lines.
+2. **95th percentile duration** falls under 1 s. The rule looks at 5 minutes, so the alert returns to Normal about 5 minutes after the last slow request. In the drill the delay was switched off at 06:10:29 UTC and the alert was Normal at 06:14:55.
+
+## Closing notes
+
+- Record in the incident: the route, the statement, when it started, and what changed just before (a deploy, a data load, a new report).
+- If a query was the cause, write the statement and the index into `docs/DECISIONS.md` next to the migration.
+- Incident [INC-018](../incidents/INC-018-settlement-desk-slow-sql.md) is the worked example of this runbook.
 
 Commands assume the local stack (`make up`) and are run from the repository root.
-`awslocal` is the AWS CLI inside the LocalStack container, already pointed at it.

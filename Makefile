@@ -3,6 +3,7 @@
 
 DOTNET_IMAGE   := mcr.microsoft.com/dotnet/sdk:10.0.405
 NODE_IMAGE     := node:24.23.0-bookworm-slim
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.2-noble
 GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1
 DOCKER_RUN     := MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/work" -w /work
 # Integration tests start SQL Server through Testcontainers, so the SDK container gets the
@@ -12,7 +13,9 @@ DOTNET_RUN     := $(DOCKER_RUN) -v settledesk-nuget:/root/.nuget/packages -v /va
 .DEFAULT_GOAL := help
 .PHONY: help hooks up-tracing build test web-install web-build web-test secrets-scan \
         build-docker test-docker web-build-docker web-test-docker verify \
-        up down reset ps logs coverage
+        up down reset ps logs coverage e2e e2e-docker \
+        lab-status lab-poison lab-dlq-fill lab-timeout lab-timeout-off lab-slow-sql lab-slow-sql-off \
+        lab-backlog lab-backlog-off lab-duplicate lab-bad-deploy lab-bad-deploy-off lab-redrive lab-reset
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -79,3 +82,53 @@ secrets-scan: ## Scan the full git history for committed secrets
 	$(DOCKER_RUN) $(GITLEAKS_IMAGE) detect --source /work --config /work/.gitleaks.toml --redact --no-banner
 
 verify: build-docker test-docker web-build-docker secrets-scan ## Build, test and scan everything in containers
+
+e2e: ## Playwright main flow against the running stack; needs a fresh database (make reset)
+	cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test
+
+e2e-docker: ## The same in the pinned Playwright container (browsers included)
+	$(DOCKER_RUN) -w /work/tests/e2e --add-host host.docker.internal:host-gateway -e SETTLEDESK_URL=$(or $(SETTLEDESK_URL),http://host.docker.internal) $(PLAYWRIGHT_IMAGE) sh -c "npm ci && npx playwright test"
+
+# The production support lab (local stack only). Each target switches one practice failure on;
+# the runbook to follow is in docs/runbooks/. N=, SECONDS=, MS= and QUEUE= change the defaults.
+lab-status: ## Lab: what is switched on, queue depths and dead-letter queues
+	sh scripts/lab-status.sh
+
+lab-poison: ## Lab 1: upload a corrupt PDF (ends in ingest-dlq, RB-002)
+	sh scripts/lab-poison.sh
+
+lab-dlq-fill: ## Lab: fill ingest-dlq with N corrupt PDFs (default N=5)
+	sh scripts/lab-dlq-fill.sh $(N)
+
+lab-timeout: ## Lab 2: extract stage slower than the function timeout (RB-001)
+	sh scripts/lab-timeout.sh on $(SECONDS)
+
+lab-timeout-off: ## Lab 2: turn the extract delay off
+	sh scripts/lab-timeout.sh off
+
+lab-slow-sql: ## Lab 3: slow SQL on settlement reads (RB-003)
+	sh scripts/lab-slow-sql.sh on $(MS)
+
+lab-slow-sql-off: ## Lab 3: turn the SQL delay off
+	sh scripts/lab-slow-sql.sh off
+
+lab-backlog: ## Lab 4: pause the consumer of ingest-queue (RB-004)
+	sh scripts/lab-backlog.sh on $(N)
+
+lab-backlog-off: ## Lab 4: resume the consumer
+	sh scripts/lab-backlog.sh off
+
+lab-duplicate: ## Lab 5: deliver one match message N more times (RB-005)
+	sh scripts/lab-duplicate.sh $(N)
+
+lab-bad-deploy: ## Lab 6: the API answers 500 (RB-006)
+	sh scripts/lab-bad-deploy.sh on
+
+lab-bad-deploy-off: ## Lab 6: turn the API fault off
+	sh scripts/lab-bad-deploy.sh off
+
+lab-redrive: ## Lab: redrive a dead-letter queue, QUEUE=ingest or match (asks for REDRIVE)
+	sh scripts/redrive-dlq.sh $(QUEUE)
+
+lab-reset: ## Lab: everything off, dead-letter queues emptied, back to green
+	sh scripts/lab-reset.sh

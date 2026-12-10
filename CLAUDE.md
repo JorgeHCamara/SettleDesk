@@ -86,6 +86,8 @@ dotnet ef migrations add <Name> --project src/SettleDesk.Infrastructure --startu
 docker compose up --build # the local stack, needs .env
 cd web && npm ci && npx ng build
 cd web && npx ng test --watch=false
+make e2e-docker           # Playwright (tests/e2e) against the running stack; needs a fresh database
+make lab-status           # the support lab: see `make help` for the lab-* targets, docs/runbooks for what to do
 make secrets-scan         # gitleaks over the full history
 make verify               # all of the above in pinned containers, no local SDKs needed
 make hooks                # enable the pre-commit secret scan (once per clone)

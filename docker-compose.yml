@@ -20,6 +20,8 @@ x-api-environment: &api-environment
   Aws__Region: ${AWS_REGION:-ca-central-1}
   AWS_ACCESS_KEY_ID: test
   AWS_SECRET_ACCESS_KEY: test
+  # The production support lab: practice failures can be switched on. Local only; off in AWS.
+  Lab__Enabled: "true"
 
 services:
   traefik:
@@ -34,6 +36,8 @@ services:
       api:
         condition: service_healthy
       web:
+        condition: service_healthy
+      failure-injector:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
@@ -159,6 +163,8 @@ services:
       MATCHING_TOLERANCE_PERCENT: ${MATCHING_TOLERANCE_PERCENT:-0.5}
       # The Lambda workers push their metrics here; nothing can scrape a function.
       METRICS_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp/v1/metrics
+      # The functions read the practice-failure flags only when this is true.
+      LAB_ENABLED: "true"
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-}
     depends_on:
       localstack:
@@ -181,6 +187,31 @@ services:
         condition: service_completed_successfully
       bootstrap:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  # The production support lab: switches the practice failures on and off. Reached through
+  # Traefik at /lab-api (Operator token required); it has no published port.
+  failure-injector:
+    build:
+      context: .
+      dockerfile: src/SettleDesk.FailureInjector/Dockerfile
+    image: settledesk/failure-injector:local
+    environment:
+      <<: *api-environment
+      Lab__ApiBaseUrl: http://api:8080
+      # The injector signs in as the operator to send synthetic requests while the slow-SQL
+      # or bad-deploy practice is on. Same demo password as the seeded users.
+      Lab__TrafficEmail: ana@settledesk.test
+      Lab__TrafficPassword: ${SEED_USER_PASSWORD:-SettleDesk-Demo-2026!}
+    depends_on:
+      api:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/live"]
       interval: 10s

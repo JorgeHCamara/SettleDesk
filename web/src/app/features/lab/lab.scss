@@ -1,0 +1,81 @@
+.lab {
+  margin: 0 auto;
+  max-width: 80rem;
+  padding: 1rem;
+}
+
+h1 {
+  font: var(--mat-sys-headline-small);
+}
+
+h2 {
+  font: var(--mat-sys-title-medium);
+  margin: 0;
+}
+
+.lab__banner {
+  background: var(--mat-sys-error-container);
+  border-radius: 0.5rem;
+  color: var(--mat-sys-on-error-container);
+  margin: 0 0 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.lab__status {
+  color: var(--mat-sys-primary);
+  margin: 0;
+  min-height: 1.5rem;
+}
+
+.lab__summary {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  margin: 0.5rem 0 1rem;
+
+  p {
+    margin: 0;
+  }
+}
+
+.lab__grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lab__card {
+  align-items: flex-start;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+
+  p {
+    margin: 0;
+  }
+
+  button {
+    margin-top: auto;
+  }
+}
+
+.lab__card--on {
+  border-color: var(--mat-sys-error);
+}
+
+.lab__message {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.lab__on,
+.lab__error {
+  color: var(--mat-sys-error);
+}

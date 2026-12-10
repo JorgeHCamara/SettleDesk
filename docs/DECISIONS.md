@@ -74,6 +74,15 @@ Added on 2026-12-09 for Phase 4:
 Not yet verified (deferred to the phase that first uses them): the Terraform and provider
 versions (Phase 6).
 
+Added on 2026-12-10 for Phase 5:
+
+| Item | Verified value | Source |
+| --- | --- | --- |
+| AWSSDK.Lambda | 4.1.6 | nuget.org |
+| Microsoft.Bcl.Cryptography | 10.0.16 (first version patched for GHSA-jhxf-6qff-p2jg, see ADR-0044) | nuget.org, GitHub advisory database |
+| @playwright/test | 1.65.2 | npm registry |
+| mcr.microsoft.com/playwright | v1.65.2-noble (same version as the package, browsers included) | Microsoft Artifact Registry |
+
 ## ADR-0001: Target .NET 10
 
 **Context.** The stack calls for the latest LTS .NET that the AWS Lambda managed runtime
@@ -657,3 +666,182 @@ number means and which alert watches it. Log panels show `service: message` and 
 raw JSON line in the details. The Reconciliation dashboard shows the desk's state
 (invoices, discrepancies, documents that need a person); the panels for the nightly run
 are added with the state machine in Phase 6.
+
+## ADR-0039: Practice failures are flags in DynamoDB, behind `Lab:Enabled`
+
+**Context.** Phase 5 needs failures that can be switched on and off while the system
+runs: a delay in the extract function, slow SQL and an API that throws. The API runs in
+a container and the workers run as Lambda functions, so an environment variable or an
+in-memory switch reaches only one of them.
+
+**Decision.** The switches are one item in a DynamoDB table, `settledesk-lab`, which the
+local bootstrap creates. Code reads it through `ILabFlags`, cached for 2 seconds; a read
+that fails means "all off", so the lab can never be the reason real work fails. The reader
+is only registered when `Lab:Enabled` is `true`. Docker Compose sets it for the local
+stack; the default is `false`, and the Terraform of Phase 6 will not set it. With it off,
+`NoLabFlags` is registered, the fault middleware and the slow-SQL decorator are not added,
+and nothing reads the table.
+
+**Consequences.** A flag takes up to 2 seconds to reach every process. The lab code ships
+in the production assemblies but is unreachable without the setting. There is no lab in
+AWS, which is deliberate: failures are practised locally.
+
+## ADR-0040: A stage cut off by the function deadline is a failed attempt
+
+**Context.** The workers cancel their work 2 seconds before the Lambda timeout. Until
+Phase 5 a cancellation left no trace: no ledger attempt, no failure metric. A timeout was
+then invisible to `lambda-error-rate-high` and the document's attempts showed a gap.
+
+**Decision.** Both stage handlers now treat cancellation like any other failure: they
+write a failed attempt ("Timeout: the stage did not finish before the function's
+deadline."), count it in `settledesk_documents_failed_total`, give the idempotency claim
+back, and after the third delivery set `NEEDS_ATTENTION`. The record is written with a
+fresh token and a budget of 1.5 seconds (`StageDeadline`), inside the 2 seconds the
+worker keeps in reserve.
+
+**Consequences.** A timeout shows up in the same places as an exception. If even the
+1.5 seconds are not enough, Lambda kills the function and SQS redelivers; the gap is then
+visible as a delivery without an attempt.
+
+## ADR-0041: How each practice failure is produced
+
+**Decision.**
+
+| Failure | How | Alert it drives |
+| --- | --- | --- |
+| Poison message | A file with a PDF header and no PDF body is put under `incoming/`, with its ledger item, as an upload would | `ingest-dlq-not-empty` |
+| Lambda timeout | Flag `extractDelaySeconds`: the extract stage waits longer than the function may run | `lambda-error-rate-high` |
+| Slow SQL | Flag `slowSqlMilliseconds`: a decorator on `ISettlementReadStore` runs `WAITFOR DELAY` before each read (SQL Server only) | `api-p95-latency-high` |
+| Queue backlog | The event source mapping of the extract function is disabled through the Lambda API, and valid documents are uploaded | `queue-oldest-message-age-high` |
+| Duplicate delivery | One document is sent through the pipeline, then its match message is sent again (6 times by default, above the alert's threshold of 5) | `idempotency-rejections-spike` |
+| Bad deploy | Flag `apiFault`: a middleware throws on every `/api` route except sign-in, health and `/api/admin` | `api-5xx-rate-high` |
+
+The backlog pauses the consumer and does not make the function fail, because a failing
+function uses up deliveries and fills the dead-letter queue, which is a different
+incident. `WAITFOR` takes a literal and not a parameter; the statement is built from an
+integer clamped to 30 seconds and nothing else. The bad deploy spares `/api/admin` so the
+operator can still work while it is on.
+
+Slow SQL and the bad deploy are only seen when somebody calls the API. While either flag
+is on, the failure injector signs in as the operator and reads `GET /api/invoices` four
+times per second (`TrafficGenerator`). Without it, an idle local stack would never cross
+the latency or error-rate thresholds.
+
+## ADR-0042: The failure injector sits behind Traefik's token check
+
+**Context.** The Lab page calls the failure injector from the browser. The injector must
+not be open to anyone on the network, and giving it its own copy of the JWT validation
+would duplicate the API's key handling.
+
+**Decision.** Traefik routes `/lab-api` to the injector through the existing `require-jwt`
+forwardAuth middleware, which asks the API to verify the token and copies `X-User-Role`
+from the API's answer onto the request (replacing anything the caller sent). The injector
+answers only when that header says `Operator`. It publishes no host port and refuses to
+start unless `Lab:Enabled` is `true`.
+
+**Consequences.** Inside the compose network the injector trusts a header, so another
+container could call it directly. That is accepted for a local practice tool.
+
+## ADR-0043: Redrive and rerun are idempotent by run id, and every operator action is in the ledger
+
+**Decision.** The two admin endpoints that start work need an `Idempotency-Key` header
+holding a GUID the client makes once per click. That GUID is the run id. Without it the
+API answers 400 and does nothing.
+
+`POST /api/admin/dead-letters/{queue}/redrive` also needs the word `REDRIVE` in the body.
+The run id is claimed in the idempotency table (`redrive:<dlq>:<runId>`) before anything
+moves; the same request a second time moves nothing and answers `alreadyRun: true`. A run
+that fails half way gives its claim back, so the same id finishes the rest.
+
+`POST /api/admin/documents/{id}/rerun` claims `rerun:<documentId>:<runId>` before it
+removes a dead letter, sends a message or writes to the ledger. The same key a second time
+(a double click, a retry after a timeout, a script run twice, two operators replaying one
+request) sends nothing and writes nothing, and answers 200 with `alreadyRun: true` and the
+queue the first run sent to, read back from the `Rerun` attempt that carries the run id. A
+rerun that fails gives its claim back. A new key is a new decision and reruns again; the
+stage's own idempotency key still stops a second invoice. The operator console keeps one
+key per click, and keeps it while the outcome is unknown, so a retry repeats the same rerun.
+*Added after Jorge's review of PR #13: rerun had no key, and only the console's busy flag
+stood between a double click and two messages.*
+
+The run id was first sent in the redrive body. It moved to the header so that both
+endpoints follow one rule, the one the build prompt gives for job-triggering endpoints, and
+a client cannot forget it in one place and not the other. The confirmation word stays in
+the body because it is input from a person, not a property of the request.
+
+Quarantine takes no key: it is idempotent by its outcome (asking twice changes nothing
+more). The lab endpoints under `/lab-api` take none either. Their switches set a state, and
+the ones that upload practice documents are meant to add more each time they are called. Each message is sent to the source
+queue first and deleted from the dead-letter queue second. Should the process stop in
+between, the message exists twice and the stage's own idempotency key drops the copy,
+which is why no redrive, however often it is repeated, can make a second invoice.
+
+Redrive, rerun and quarantine each add an attempt to the document's ledger item (stages
+`Redrive`, `Rerun`, `Quarantine`) with a note naming the run id, the operator and the
+reason. A redrive or rerun moves a `NEEDS_ATTENTION` document back to the status it waits
+in (`RECEIVED` or `EXTRACTED`). Quarantine moves the file from `incoming/` to
+`quarantine/`, removes the document's dead-letter messages and ends at `QUARANTINED`.
+
+The API moves messages itself (receive, send, delete) and does not use SQS
+`StartMessageMoveTask`, because the ledger must record each document and the task gives
+no per-message hook.
+
+**Consequences.** Browsing a dead-letter queue receives its messages with a short
+visibility timeout and releases them, so two operators looking at the same second may
+each see part of the list. At most 500 messages are handled per call.
+
+## ADR-0044: `Microsoft.Bcl.Cryptography` is pinned above what its parents ask for
+
+**Context.** On 2026-12-10 advisory GHSA-jhxf-6qff-p2jg (high) was published for
+`Microsoft.Bcl.Cryptography` 10.0.0 to 10.0.15. `Microsoft.IdentityModel.Tokens` 8.19.2
+asks for 10.0.2, and warnings are errors here, so the restore failed.
+
+**Decision.** `SettleDesk.Infrastructure` references the package directly at 10.0.16, the
+first patched version, which lifts it for every project that uses Infrastructure.
+
+**Consequences.** Remove the direct reference once the IdentityModel packages ask for a
+patched version themselves.
+
+## ADR-0045: Playwright end-to-end tests live in `tests/e2e` and run against the running stack
+
+**Context.** The main flow (upload, confirm the delivery, resolve the mismatch, release the
+invoice) crosses the web app, the API, both workers and the database. Only a browser test
+against the whole stack covers it. The stack has no .NET or Node on the host.
+
+**Decision.** A small Node project in `tests/e2e` with `@playwright/test`, apart from `web/`
+so the Angular toolchain and the browser tests do not share dependencies. It does not start
+anything: it runs against a stack that is already up (`SETTLEDESK_URL`, default
+`http://localhost`). `make e2e-docker` runs it in Microsoft's Playwright image of the same
+version, which carries the browsers. One worker, no retries.
+
+**Consequences.** The main flow uploads INV-8841 and realizes the CTR-1042 delivery, so it
+needs a fresh database and is not expected to pass twice on the same data. It
+is not part of `make verify`, which has no running stack. CI for it comes with Phase 6.
+
+## ADR-0046: Grafana resends firing alerts to Alertmanager every 2 minutes
+
+**Context.** In the first Phase 5 drill two alerts left Alertmanager while Grafana still showed
+them firing. Grafana hands an alert to an external Alertmanager with an end time a few minutes
+ahead and has to send it again before that time passes. The notification policy had
+`repeat_interval: 1h`, so nothing was resent in time and Alertmanager expired the alerts after
+about 5 minutes.
+
+**Decision.** `repeat_interval: 2m` in Grafana's notification policy. In the second drill
+`lambda-error-rate-high` stayed listed in Alertmanager for as long as Grafana showed it firing.
+
+**Consequences.** The value is a heartbeat between the two, not a notification frequency: how
+often a person would be told is Alertmanager's own `repeat_interval` (1 h, and the lab receiver
+has no integration). A deployment that lets Grafana notify people directly would set it back.
+
+## ADR-0047: The consumer control only updates a mapping whose state differs
+
+**Context.** The backlog failure pauses a queue's consumer by disabling the Lambda event source
+mapping, and the lab reset enables all of them. In LocalStack 4.4.0 the reset's update of the match
+mapping, which was enabled and had never been touched, left it disabled, so the reset stopped
+the consumer that had not been paused.
+
+**Decision.** `LambdaConsumerControl` reads the mappings first and updates only those in the
+other state. Reset twice in a row leaves both consumers enabled (checked in the drill).
+
+**Consequences.** One more read per switch. Against AWS the no-op update would have been
+harmless; the code no longer depends on that.

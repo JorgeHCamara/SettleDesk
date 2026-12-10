@@ -8,6 +8,10 @@
       @if (current.role === 'Analyst') {
         <a matButton routerLink="/settlement" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Settlement desk</a>
       }
+      @if (current.role === 'Operator') {
+        <a matButton routerLink="/operations" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Operator console</a>
+        <a matButton routerLink="/lab" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Lab</a>
+      }
     </nav>
     <span class="shell__spacer"></span>
     <span class="shell__user">{{ current.displayName }} · {{ current.role }}</span>

@@ -29,6 +29,13 @@ public sealed record AwsOptions
 
     public string IdempotencyTable { get; init; } = "settledesk-idempotency";
 
+    /// <summary>Holds the practice-failure flags. Only read when Lab:Enabled is true.</summary>
+    public string LabTable { get; init; } = "settledesk-lab";
+
+    public string ExtractFunctionName { get; init; } = "settledesk-extract";
+
+    public string MatchFunctionName { get; init; } = "settledesk-match";
+
     /// <summary>How long a finished unit of work is remembered. Longer than the queues keep a message (4 days by default).</summary>
     public TimeSpan IdempotencyTtl { get; init; } = TimeSpan.FromDays(7);
 
@@ -59,6 +66,9 @@ public sealed record AwsOptions
             IngestDeadLetterQueueName = NullIfBlank(configuration["Aws:IngestDeadLetterQueueName"]) ?? defaults.IngestDeadLetterQueueName,
             MatchDeadLetterQueueName = NullIfBlank(configuration["Aws:MatchDeadLetterQueueName"]) ?? defaults.MatchDeadLetterQueueName,
             IdempotencyTable = NullIfBlank(configuration["Aws:IdempotencyTable"]) ?? defaults.IdempotencyTable,
+            LabTable = NullIfBlank(configuration["Aws:LabTable"]) ?? defaults.LabTable,
+            ExtractFunctionName = NullIfBlank(configuration["Aws:ExtractFunctionName"]) ?? defaults.ExtractFunctionName,
+            MatchFunctionName = NullIfBlank(configuration["Aws:MatchFunctionName"]) ?? defaults.MatchFunctionName,
             IdempotencyTtl = double.TryParse(
                 configuration["Aws:IdempotencyTtlHours"], System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0

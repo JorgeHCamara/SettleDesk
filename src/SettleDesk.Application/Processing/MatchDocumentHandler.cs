@@ -80,8 +80,10 @@ public sealed partial class MatchDocumentHandler(
             metrics.StageFinished(ProcessingStage.Match, PipelineMetrics.OutcomeSucceeded, timeProvider.GetElapsedTime(started));
             LogMatched(logger, message.DocumentId, extracted.DocumentType, status.ToWire(), command.ReceiveCount);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
+            using var recording = StageDeadline.ForRecording(exception, cancellationToken);
+            cancellationToken = recording.Token;
             metrics.StageFinished(ProcessingStage.Match, PipelineMetrics.OutcomeFailed, timeProvider.GetElapsedTime(started));
             await idempotency.ReleaseAsync(key, cancellationToken);
             await ledger.RecordAttemptAsync(
@@ -91,7 +93,7 @@ public sealed partial class MatchDocumentHandler(
                     SubmissionId = message.SubmissionId,
                     NewStatus = command.ReceiveCount >= options.MaxReceiveCount ? LedgerStatus.NeedsAttention : null,
                     Attempt = new LedgerAttempt(
-                        timeProvider.GetUtcNow(), ProcessingStage.Match, AttemptOutcome.Failed, command.ReceiveCount, Describe(exception)),
+                        timeProvider.GetUtcNow(), ProcessingStage.Match, AttemptOutcome.Failed, command.ReceiveCount, StageDeadline.Describe(exception, ExtractDocumentHandler.ErrorMaxLength)),
                 },
                 cancellationToken);
 
@@ -152,12 +154,6 @@ public sealed partial class MatchDocumentHandler(
         }
 
         return invoice.Status == InvoiceStatus.Matched ? LedgerStatus.Completed : LedgerStatus.NeedsAttention;
-    }
-
-    private static string Describe(Exception exception)
-    {
-        var text = $"{exception.GetType().Name}: {exception.Message}";
-        return text.Length <= ExtractDocumentHandler.ErrorMaxLength ? text : text[..ExtractDocumentHandler.ErrorMaxLength];
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Duplicate delivery {ReceiveCount} for document {DocumentId} dropped: matching already done")]

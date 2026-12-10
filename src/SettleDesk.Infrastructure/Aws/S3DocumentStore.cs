@@ -32,4 +32,27 @@ internal sealed class S3DocumentStore(IAmazonS3 s3, AwsOptions options) : IDocum
         await response.ResponseStream.CopyToAsync(buffer, cancellationToken);
         return new DocumentContent(Bucket, storageKey, response.ETag.Trim('"'), buffer.ToArray());
     }
+
+    public async Task<bool> MoveAsync(string fromKey, string toKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await s3.CopyObjectAsync(
+                new CopyObjectRequest
+                {
+                    SourceBucket = Bucket,
+                    SourceKey = fromKey,
+                    DestinationBucket = Bucket,
+                    DestinationKey = toKey,
+                },
+                cancellationToken);
+        }
+        catch (AmazonS3Exception exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        await s3.DeleteObjectAsync(new DeleteObjectRequest { BucketName = Bucket, Key = fromKey }, cancellationToken);
+        return true;
+    }
 }

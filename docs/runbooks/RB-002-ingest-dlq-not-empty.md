@@ -1,44 +1,85 @@
 # RB-002: ingest-dlq-not-empty
 
+The same runbook serves `match-dlq-not-empty`; read `match` for `ingest` in the commands.
+
+## Alert
+
 | | |
 |---|---|
-| Alert | `ingest-dlq-not-empty` (Grafana, folder SettleDesk) |
+| Name | `ingest-dlq-not-empty` and `match-dlq-not-empty` (Grafana, folder SettleDesk) |
 | Severity | high |
-| Fires when | the dead-letter queue `ingest-dlq` has held at least one message for 5 minutes. The same runbook serves `match-dlq-not-empty`. |
+| Fires when | the dead-letter queue has held at least one message for 5 minutes. |
 | Rule | `obs/grafana/provisioning/alerting/rules.yml` |
+| Practice failure | Lab page, **1. Poison message**, or `make lab-poison`; `make lab-dlq-fill` for several at once |
 
-## What it means
+## Symptoms
 
-A message failed three deliveries and SQS moved it aside. In `ingest-dlq` it is an S3 notification for a document the extract function could not read. In `match-dlq` it is a document that was extracted but could not be matched and written to the database. The ledger item of that document is `NEEDS_ATTENTION`.
+- One document per message shows **Needs attention** and will not move until a person acts. Other documents are not affected.
+- In `ingest-dlq` the message is the S3 notification of a document the extract function failed three times. In `match-dlq` it is a document that was extracted but could not be matched and written to the database.
+- `queue-oldest-message-age-high` may show as suppressed in Alertmanager: a dead-lettered document that never finished also counts as the oldest unfinished one, and the dead-letter alert inhibits it.
 
-## Impact
+In the drill of 2026-12-10 four documents reached `ingest-dlq` by 06:54:03 UTC and the alert fired with "4 message(s) have been in ingest-dlq for 5 minutes".
 
-Each message is one document that will not move until a person acts. Other documents are not affected.
+## Dashboards to open
 
-## First look
+1. [Ingest pipeline](http://localhost:3000/d/settledesk-ingest/ingest-pipeline): **Messages in dead-letter queues**, **Documents by ledger status** and **Pipeline warnings and errors**. Put a document id in the `documentId` field at the top for **Everything about document**.
+2. The operator console in the app (`/operations`, role Operator): queue depths, the messages of each dead-letter queue with the document, its ledger status and its last error, and the buttons used below.
+3. [Lambda workers](http://localhost:3000/d/settledesk-workers/lambda-workers), to see whether the stage is still failing now.
 
-1. Dashboard [Ingest pipeline](http://localhost:3000/d/settledesk-ingest/ingest-pipeline): **Messages in dead-letter queues** and **Documents by ledger status**.
-2. Panel **Pipeline warnings and errors**: open a line and choose **All logs for this document**.
+## Loki queries
 
-## Diagnose
+Why each delivery failed:
 
-1. Read the messages without consuming them (visibility timeout 0 leaves them in place):<br>`docker compose exec localstack awslocal sqs receive-message --queue-url http://localhost:4566/000000000000/ingest-dlq --visibility-timeout 0 --max-number-of-messages 10`<br>The object key in the body is `incoming/<submissionId>/<documentId>.pdf`.
-2. Read why it failed: in Explore, `{service=~"api|worker-.+"} | documentId="<id>"`, or the **Review** page of the document in the app, which lists every attempt with its error.
-3. Decide which case it is. **The document is bad** (corrupt or not a PDF, as `samples/documents/corrupt-invoice.pdf`): retrying cannot help. **The system was at fault** (a dependency was down, a bug since fixed): retrying will work.
+```logql
+{service=~"worker-.+"} |= "failed on delivery"
+```
 
-## Fix
+One document from upload to now:
 
-1. System at fault, now fixed: send the messages back to their source queue.<br>`docker compose exec localstack awslocal sqs start-message-move-task --source-arn arn:aws:sqs:ca-central-1:000000000000:ingest-dlq`<br>For the match stage use `match-dlq` in the ARN.
-2. Bad document: ask the uploader (the broker or forwarder named on the submission) for a readable copy; they upload it as a new submission. Then remove the dead message with the `ReceiptHandle` from step 1 of Diagnose:<br>`docker compose exec localstack awslocal sqs delete-message --queue-url http://localhost:4566/000000000000/ingest-dlq --receipt-handle <ReceiptHandle>`<br>The file stays in S3 and the ledger item stays `NEEDS_ATTENTION` as the record of what happened.
+```logql
+{service=~"api|worker-.+"} | documentId="<document id>"
+```
 
-## Verify
+What operators have done (redrives, reruns, quarantines):
 
-1. `docker compose exec localstack awslocal sqs get-queue-attributes --queue-url http://localhost:4566/000000000000/ingest-dlq --attribute-names ApproximateNumberOfMessages` reports 0.
-2. The alert returns to Normal in Grafana within a minute, and a redriven document reaches **Completed**.
+```logql
+{service="api"} |~ "(?i)redrive|sent to .* again|quarantin"
+```
 
-## Afterwards
+## Classification
 
-Incident INC-017 (a corrupt PDF in the dead-letter queue) is the practice case for this runbook. The failure injector and the end-to-end drill arrive in Phase 5; until then the steps above were checked command by command, not as one drill.
+Open the operator console, or run `make lab-status`, and read the last error of each message.
+
+| Last error | It is | Do |
+|---|---|---|
+| The same error on every message, and it names a dependency or a timeout | The system was at fault. Retrying will work once the cause is fixed. | Fix the cause ([RB-001](RB-001-lambda-error-rate-high.md)), then redrive. |
+| An error that names the document, such as `DocumentUnreadableException: The file is not a readable PDF.` | The document is bad. Retrying cannot help. | Quarantine it. |
+| No error, ledger status `EXTRACTING` or `RECEIVED` | The function was killed while this message was in its batch, before the attempt could be written. Treat it like the first row. | Redrive with the others. |
+| A mix, or "Timeout" on everything | You cannot tell yet: a timeout hides what would have happened next. | Fix the cause, redrive everything, and judge what comes back. |
+
+The last row is what happened in the drill. All four messages said "Timeout" or nothing. After the redrive three completed, and the fourth failed three more times with `DocumentUnreadableException` and returned to the dead-letter queue: that one was the corrupt PDF.
+
+## Actions
+
+1. **Fix the cause first.** A redrive into a stage that still fails only burns three more deliveries per message and brings them all back.
+2. **Redrive** the messages that can succeed. On the operator console press **Redrive ingest-dlq**, type `REDRIVE`, press **Redrive now**, and note the run id that is shown. From a terminal: `make lab-redrive QUEUE=ingest`, or `sh scripts/redrive-dlq.sh ingest [run id]`; both call `POST /api/admin/dead-letters/ingest/redrive` with the run id in the `Idempotency-Key` header.<br>A redrive is safe to repeat: the same run id a second time moves nothing and answers `"alreadyRun": true`. Each moved document gets a `Redrive` entry in its ledger with the run id and the operator's name.
+3. **Quarantine** a document that cannot succeed. On the console press **Quarantine** on its row and give the reason. The file moves from `incoming/` to `quarantine/` in the bucket, its message leaves the dead-letter queue, and the ledger status becomes `QUARANTINED` with the reason and the operator's name.
+4. Tell the uploader. The submission names the broker or forwarder; ask for a readable copy, which they upload as a new submission.
+5. A single document whose message was lost, or that must run again from the start, is sent back with **Rerun** on the console (`POST /api/admin/documents/{id}/rerun`). Like a redrive it carries an `Idempotency-Key`: a double click or a retry after a timeout sends one message and writes one `Rerun` entry. The stages are protected by their own idempotency keys as well, so a rerun of a completed document creates nothing new.
+
+Do not purge a dead-letter queue. Every message is a document somebody is waiting for.
+
+## Verification
+
+1. The operator console shows 0 messages in the dead-letter queue (`make lab-status`).
+2. Each redriven document is `COMPLETED`: open **Attempts** on the console. The ledger reads, in order, the failed attempts, `Redrive`, then `Extract` and `Match` succeeded on delivery 1.
+3. No invoice exists twice: the settlement desk lists each reference once. In the drill `INV-8841` was in the redriven batch, the redrive was requested three times with one run id, and the database held one `INV-8841`.
+4. The alert returns to Normal at the next evaluation after the queue is empty. In the drill the redrive ran at 07:00:54 UTC and the alert was Normal at 07:01:33.
+
+## Closing notes
+
+- Write the incident in `docs/incidents/` with the document ids, the run id of each redrive and the reason of each quarantine. [INC-017](../incidents/INC-017-corrupt-pdf-in-dlq.md) is the worked example of this runbook.
+- A quarantined file is kept, not deleted. Removing it from `quarantine/` is a separate decision for whoever owns the data.
+- If a document came back after a redrive, as the corrupt PDF did, that is the classification doing its work, not a failed redrive.
 
 Commands assume the local stack (`make up`) and are run from the repository root.
-`awslocal` is the AWS CLI inside the LocalStack container, already pointed at it.

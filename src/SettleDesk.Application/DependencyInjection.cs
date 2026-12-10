@@ -2,7 +2,9 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SettleDesk.Application.Auth;
+using SettleDesk.Application.Lab;
 using SettleDesk.Application.Observability;
+using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
@@ -20,6 +22,10 @@ public static class DependencyInjection
         services.AddScoped<RealizeDeliveryHandler>();
         services.AddScoped<ResolveDiscrepancyHandler>();
         services.AddScoped<ReleaseInvoiceHandler>();
+        services.AddScoped<OperatorActions>();
+
+        // Practice failures are off unless the host registers a flag reader of its own (Lab:Enabled).
+        services.TryAddSingleton<ILabFlags, NoLabFlags>();
 
         // Records to a meter and exports nowhere. A host that exports registers its own IMetrics first.
         services.TryAddSingleton<IMetrics>(_ => new MeterMetrics());

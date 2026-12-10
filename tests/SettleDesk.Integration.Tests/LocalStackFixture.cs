@@ -44,6 +44,12 @@ public sealed class LocalStackFixture : IAsyncLifetime
 
     public string MatchQueueName => $"match-queue-{_suffix}";
 
+    public string MatchDeadLetterQueueName => $"match-dlq-{_suffix}";
+
+    public string IngestQueueName => $"ingest-queue-{_suffix}";
+
+    public string IngestDeadLetterQueueName => $"ingest-dlq-{_suffix}";
+
     public string IngestQueueUrl { get; private set; } = string.Empty;
 
     public string IngestDlqUrl { get; private set; } = string.Empty;
@@ -102,8 +108,8 @@ public sealed class LocalStackFixture : IAsyncLifetime
 
     private async Task CreateResourcesAsync()
     {
-        (IngestQueueUrl, IngestDlqUrl, var ingestArn) = await CreateQueueWithDlqAsync($"ingest-queue-{_suffix}", $"ingest-dlq-{_suffix}");
-        (MatchQueueUrl, MatchDlqUrl, _) = await CreateQueueWithDlqAsync(MatchQueueName, $"match-dlq-{_suffix}");
+        (IngestQueueUrl, IngestDlqUrl, var ingestArn) = await CreateQueueWithDlqAsync(IngestQueueName, IngestDeadLetterQueueName);
+        (MatchQueueUrl, MatchDlqUrl, _) = await CreateQueueWithDlqAsync(MatchQueueName, MatchDeadLetterQueueName);
 
         await DynamoDb.CreateTableAsync(new CreateTableRequest
         {

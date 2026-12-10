@@ -1,5 +1,6 @@
 # Traefik routing for the local stack. One origin for the browser:
-#   /api/*  -> the C# .NET API
+#   /api/*      -> the C# .NET API
+#   /lab-api/*  -> the failure injector (practice failures), token checked here
 #   /*      -> the Angular app (nginx)
 http:
   routers:
@@ -11,6 +12,13 @@ http:
       priority: 200
       middlewares: [api-rate-limit, require-jwt]
       service: api
+    lab:
+      # The failure injector trusts X-User-Role, which require-jwt sets from the API's answer.
+      rule: "PathPrefix(`/lab-api`)"
+      entryPoints: [web]
+      priority: 150
+      middlewares: [require-jwt]
+      service: failure-injector
     api:
       rule: "PathPrefix(`/api`)"
       entryPoints: [web]
@@ -41,6 +49,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://api:8080"
+    failure-injector:
+      loadBalancer:
+        servers:
+          - url: "http://failure-injector:8080"
     web:
       loadBalancer:
         servers:

@@ -1,0 +1,162 @@
+<section class="operations" aria-labelledby="operations-heading">
+  <h1 id="operations-heading">Operator console</h1>
+  <p class="operations__status" role="status" aria-live="polite">{{ announcement() }}</p>
+
+  @switch (state()) {
+    @case ('loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading queues" />
+    }
+    @case ('error') {
+      <div class="operations__message" role="alert">
+        <p>The queues could not be loaded.</p>
+        <button matButton="outlined" type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (actionError(); as message) {
+        <p class="operations__error" role="alert">{{ message }}</p>
+      }
+
+      <div class="operations__heading-row">
+        <h2 id="depths-heading">Queue depths</h2>
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="load()">Refresh</button>
+      </div>
+      <div class="operations__scroll">
+        <table class="operations__table" aria-labelledby="depths-heading">
+          <thead>
+            <tr>
+              <th scope="col">Queue</th>
+              <th scope="col" class="numeric">Waiting</th>
+              <th scope="col" class="numeric">In flight</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (queue of queues(); track queue.queue) {
+              <tr [class.operations__row--alert]="queue.isDeadLetter && queue.visible + queue.inFlight > 0">
+                <th scope="row">{{ queue.queue }}</th>
+                <td class="numeric">{{ queue.visible }}</td>
+                <td class="numeric">{{ queue.inFlight }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @for (key of queueKeys; track key) {
+        <div class="operations__heading-row">
+          <h2 [id]="key + '-heading'">{{ deadLetterName(key) }}</h2>
+          <button
+            matButton="filled"
+            type="button"
+            [disabled]="busy() || deadLetters()[key].length === 0"
+            (click)="askRedrive(key)"
+          >
+            Redrive {{ deadLetterName(key) }}
+          </button>
+        </div>
+
+        @if (redriveDraft(); as draft) {
+          @if (draft.queue === key) {
+            <form class="operations__confirm" (submit)="$event.preventDefault(); redrive()">
+              <p>
+                This sends all {{ deadLetters()[key].length }} message(s) back to {{ key }}-queue. Fix the cause first, or they
+                fail again. Run id {{ draft.runId }}.
+              </p>
+              <label [for]="'confirm-' + key">Type {{ confirmation }} to confirm</label>
+              <input
+                class="operations__input"
+                type="text"
+                autocomplete="off"
+                [id]="'confirm-' + key"
+                [value]="draft.typed"
+                (input)="typeConfirmation($event)"
+              />
+              <button matButton="filled" type="submit" [disabled]="busy() || draft.typed !== confirmation">Redrive now</button>
+              <button matButton type="button" (click)="redriveDraft.set(null)">Cancel</button>
+            </form>
+          }
+        }
+
+        @if (deadLetters()[key].length === 0) {
+          <p class="operations__message">{{ deadLetterName(key) }} is empty.</p>
+        } @else {
+          <div class="operations__scroll">
+            <table class="operations__table" [attr.aria-labelledby]="key + '-heading'">
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col">Sent (UTC)</th>
+                  <th scope="col">Ledger</th>
+                  <th scope="col">Last error</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (letter of deadLetters()[key]; track letter.messageId) {
+                  <tr>
+                    <th scope="row" class="operations__id">{{ letter.documentId ?? 'Unknown message ' + letter.messageId }}</th>
+                    <td>{{ letter.sentAt | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC' }}</td>
+                    <td>{{ letter.ledgerStatus ?? 'Not in the ledger' }}</td>
+                    <td>{{ letter.lastError ?? '' }}</td>
+                    <td>
+                      @if (letter.documentId; as documentId) {
+                        <span class="operations__actions">
+                          <button matButton type="button" (click)="showAttempts(documentId)">Attempts</button>
+                          <button matButton type="button" [disabled]="busy()" (click)="rerun(letter)">Rerun</button>
+                          <button matButton type="button" [disabled]="busy()" (click)="askQuarantine(letter)">Quarantine</button>
+                        </span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+
+      @if (quarantineDraft(); as draft) {
+        <form class="operations__confirm" (submit)="$event.preventDefault(); quarantine()">
+          <p>Quarantine document {{ draft.documentId }}: its file moves to quarantine/ and it is not processed again.</p>
+          <label for="quarantine-reason">Reason</label>
+          <input
+            class="operations__input operations__input--wide"
+            id="quarantine-reason"
+            type="text"
+            maxlength="300"
+            autocomplete="off"
+            [value]="draft.reason"
+            (input)="typeReason($event)"
+          />
+          <button matButton="filled" type="submit" [disabled]="busy()">Quarantine now</button>
+          <button matButton type="button" (click)="quarantineDraft.set(null)">Cancel</button>
+        </form>
+      }
+
+      @if (document(); as current) {
+        <div class="operations__heading-row">
+          <h2 id="attempts-heading">Attempts of {{ current.documentId }}</h2>
+          <button matButton type="button" (click)="document.set(null)">Close</button>
+        </div>
+        <p>Status {{ current.status }} · {{ current.storageKey }}</p>
+        <ol class="operations__timeline" aria-labelledby="attempts-heading">
+          @for (attempt of current.attempts; track $index) {
+            <li [class.operations__attempt--failed]="attempt.outcome === 'Failed'">
+              <span class="operations__time">{{ attempt.at | date: 'HH:mm:ss' : 'UTC' }}</span>
+              <strong>{{ attempt.stage }}</strong> {{ attempt.outcome }}
+              @if (attempt.receiveCount !== null) {
+                (delivery {{ attempt.receiveCount }})
+              }
+              @if (attempt.error) {
+                <span class="operations__detail">{{ attempt.error }}</span>
+              }
+              @if (attempt.note) {
+                <span class="operations__detail">{{ attempt.note }}</span>
+              }
+            </li>
+          }
+        </ol>
+      }
+    }
+  }
+</section>

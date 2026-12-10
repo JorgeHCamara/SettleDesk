@@ -195,6 +195,62 @@ public sealed class LocalStackPipelineTests(LocalStackFixture localStack) : IAsy
     }
 
     [Fact]
+    public async Task A_message_is_not_started_when_the_invocation_is_almost_over()
+    {
+        Assert.SkipWhen(localStack.SkipReason is not null, localStack.SkipReason ?? string.Empty);
+        var ledger = Services.GetRequiredService<ILedger>();
+        var submissionId = Guid.CreateVersion7();
+        var documentId = Guid.CreateVersion7();
+        var key = Document.BuildStorageKey(submissionId, documentId);
+        await ledger.CreateAsync(
+            new LedgerItem
+            {
+                DocumentId = documentId,
+                SubmissionId = submissionId,
+                Status = LedgerStatus.Received,
+                Bucket = localStack.Bucket,
+                StorageKey = key,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            },
+            TestContext.Current.CancellationToken);
+        var sqsEvent = new SQSEvent
+        {
+            Records =
+            [
+                new SQSEvent.SQSMessage
+                {
+                    MessageId = "second-in-a-slow-batch",
+                    Body = JsonSerializer.Serialize(new StorageEventNotification
+                    {
+                        Records =
+                        [
+                            new StorageEventRecord
+                            {
+                                EventName = "ObjectCreated:Put",
+                                S3 = new StorageEventEntity
+                                {
+                                    Bucket = new StorageEventBucket { Name = localStack.Bucket },
+                                    Object = new StorageEventObject { Key = Uri.EscapeDataString(key) },
+                                },
+                            },
+                        ],
+                    }),
+                    Attributes = new Dictionary<string, string> { ["ApproximateReceiveCount"] = "1" },
+                },
+            ],
+        };
+
+        var response = await new Function(Services).HandleAsync(
+            sqsEvent, new TestLambdaContext { RemainingTime = TimeSpan.FromSeconds(1.5) });
+
+        response.BatchItemFailures.Should().ContainSingle().Which.ItemIdentifier.Should().Be("second-in-a-slow-batch");
+        var item = await ledger.GetAsync(documentId, TestContext.Current.CancellationToken);
+        item!.Status.Should().Be(LedgerStatus.Received, "a message that was not started leaves the document as it was");
+        item.Attempts.Should().BeEmpty();
+        item.IdempotencyKey.Should().BeNull("no claim was taken");
+    }
+
+    [Fact]
     public async Task DLQ_path_the_corrupt_document_reaches_ingest_dlq_after_exactly_three_receives()
     {
         Assert.SkipWhen(localStack.SkipReason is not null, localStack.SkipReason ?? string.Empty);
@@ -275,6 +331,6 @@ public sealed class LocalStackPipelineTests(LocalStackFixture localStack) : IAsy
 
         public int MemoryLimitInMB => 512;
 
-        public TimeSpan RemainingTime => TimeSpan.FromSeconds(30);
+        public TimeSpan RemainingTime { get; init; } = TimeSpan.FromSeconds(30);
     }
 }

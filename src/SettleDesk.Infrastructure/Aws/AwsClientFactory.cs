@@ -1,5 +1,6 @@
 using Amazon;
 using Amazon.DynamoDBv2;
+using Amazon.Lambda;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.SQS;
@@ -29,6 +30,13 @@ internal static class AwsClientFactory
         var config = new AmazonDynamoDBConfig();
         Apply(config, options);
         return new AmazonDynamoDBClient(config);
+    }
+
+    public static IAmazonLambda CreateLambda(AwsOptions options)
+    {
+        var config = new AmazonLambdaConfig();
+        Apply(config, options);
+        return new AmazonLambdaClient(config);
     }
 
     private static void Apply(ClientConfig config, AwsOptions options)
