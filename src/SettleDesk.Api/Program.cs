@@ -1,5 +1,9 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Formatting.Compact;
 using SettleDesk.Api;
@@ -7,8 +11,10 @@ using SettleDesk.Api.Auth;
 using SettleDesk.Api.Endpoints;
 using SettleDesk.Application;
 using SettleDesk.Application.Auth;
+using SettleDesk.Application.Observability;
 using SettleDesk.Infrastructure;
 using SettleDesk.Infrastructure.Persistence;
+using SettleDesk.Infrastructure.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -49,6 +55,33 @@ builder.Services
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(AuthConstants.AnyRolePolicy, policy => policy.RequireRole(AuthConstants.AllRoles));
 
+// Metrics are scraped from /metrics. Traces are exported only when Tracing:OtlpEndpoint is set
+// (the compose profile "tracing"). ASP.NET Core starts an activity per request either way, so
+// every log line carries a trace id.
+var telemetry = TelemetryOptions.FromConfiguration(builder.Configuration);
+var openTelemetry = builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("api"))
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddSqlClientInstrumentation()
+        .AddMeter(MeterMetrics.MeterName)
+        .AddMeter("Microsoft.EntityFrameworkCore")
+        .AddPrometheusExporter());
+if (telemetry.TracesEndpoint is { } tracesEndpoint)
+{
+    openTelemetry.WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation(options => options.Filter = context =>
+            !context.Request.Path.StartsWithSegments("/metrics", StringComparison.Ordinal)
+            && !context.Request.Path.StartsWithSegments("/health", StringComparison.Ordinal))
+        .AddSqlClientInstrumentation()
+        .AddOtlpExporter(exporter =>
+        {
+            exporter.Endpoint = tracesEndpoint;
+            exporter.Protocol = OtlpExportProtocol.HttpProtobuf;
+        }));
+}
+
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks()
@@ -69,11 +102,21 @@ if (string.IsNullOrWhiteSpace(app.Configuration["Jwt:SigningKey"]))
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options => options.GetLevel = (context, _, exception) =>
+    exception is not null || context.Response.StatusCode >= 500
+        ? Serilog.Events.LogEventLevel.Error
+        // Scrapes and container checks arrive every few seconds and say nothing.
+        : context.Request.Path.StartsWithSegments("/metrics", StringComparison.Ordinal)
+            || context.Request.Path.StartsWithSegments("/health", StringComparison.Ordinal)
+            ? Serilog.Events.LogEventLevel.Verbose
+            : Serilog.Events.LogEventLevel.Information);
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapHealthEndpoints();
+
+// Not under /api, so the front door does not route it: only Prometheus, inside the network, reads it.
+app.MapPrometheusScrapingEndpoint("/metrics").AllowAnonymous();
 app.MapOpenApi("/api/openapi/{documentName}.json").AllowAnonymous();
 
 var api = app.MapGroup("/api");

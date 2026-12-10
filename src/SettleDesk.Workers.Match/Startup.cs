@@ -7,6 +7,7 @@ using Serilog.Formatting.Compact;
 using SettleDesk.Application;
 using SettleDesk.Application.Processing;
 using SettleDesk.Infrastructure;
+using SettleDesk.Infrastructure.Telemetry;
 
 namespace SettleDesk.Workers.Match;
 
@@ -36,6 +37,7 @@ public static class Startup
 
         services.AddLogging(logging => logging.ClearProviders().AddSerilog(logger, dispose: true));
         services.AddSingleton(TimeProvider.System);
+        services.AddWorkerTelemetry(configuration, "worker-match");
         services.AddApplication();
         services.AddMatchStage(new PipelineOptions
         {

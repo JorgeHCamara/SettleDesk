@@ -165,7 +165,7 @@ internal sealed class DynamoDbLedger(IAmazonDynamoDB dynamoDb, AwsOptions option
     private static Dictionary<string, AttributeValue> Key(Guid documentId) =>
         new() { [DocumentId] = Text(documentId.ToString("D")) };
 
-    private static LedgerItem ToLedgerItem(Dictionary<string, AttributeValue> item) => new()
+    internal static LedgerItem ToLedgerItem(Dictionary<string, AttributeValue> item) => new()
     {
         DocumentId = Guid.ParseExact(item[DocumentId].S, "D"),
         SubmissionId = Guid.ParseExact(item[SubmissionId].S, "D"),

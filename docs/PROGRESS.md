@@ -7,11 +7,11 @@
 | 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
-| 3 | Extraction providers, matching, ledger and idempotency | In progress, PR open | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
-| 4 | Observability | Not started | | |
+| 3 | Extraction providers, matching, ledger and idempotency | Merged 2026-12-09 | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
+| 4 | Observability | In progress, PR open | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
 | 5 | Production support lab | Not started | | |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
-| 7 | Polish for interviews | Not started | | |
+| 7 | Polish for interviews | Not started. Scope addition: the Canadian canola example, [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | | |
 
 A phase starts only when an issue authored by JorgeHCamara says to proceed and the previous
 phase's PR is merged.
@@ -253,6 +253,92 @@ throwaway script standing in for the two event source mappings.
   object is missing stays `RECEIVED`; the test says so.
 - Three older web specs treated `EXTRACTED` as final and were updated.
 
+## Phase 4: Observability (2026-12-09)
+
+Authorized by issue [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8).
+
+**Built**
+
+- Application: `IMetrics` with `MeterMetrics`, the pipeline metric names, stage outcome
+  and duration recording in both handlers, a log scope with `DocumentId` and
+  `SubmissionId`, and the read interfaces `IQueueStatistics`, `ILedgerStatistics`,
+  `ISettlementStatistics`.
+- Infrastructure: `WorkerTelemetry` (OTLP metrics and optional traces, flushed per
+  invocation), `EmfMetrics` for AWS, the three statistics readers.
+- Workers: counters reported at zero on cold start, metrics flushed after each batch, the
+  trace context carried from extract to match in `DocumentExtractedMessage.TraceParent`.
+- API: `/metrics` (ASP.NET Core, Kestrel, runtime, EF Core, SqlClient), optional traces.
+- `SettleDesk.OpsExporter`: gauges for queue depth, dead-letter depth, in-flight
+  messages, age of the oldest unfinished document, ledger status counts, invoices by
+  status and open discrepancies by type; its own image.
+- Compose: `ops-exporter`, Prometheus (OTLP receiver on), Alertmanager, Loki, Alloy,
+  Grafana, and Tempo under the profile `tracing`; all pinned. `make up-tracing`.
+- `obs/`: scrape config, Loki, Alloy and Tempo config, Grafana data sources, five
+  dashboards as JSON, seven alert rules, contact point and notification policy.
+- `docs/runbooks`: RB-001 to RB-006, one per alert (RB-002 serves both dead-letter
+  queues). Phase 5 drills them with the failure injector.
+
+**Acceptance checks**
+
+There is still no `LOCALSTACK_AUTH_TOKEN` on this machine. The whole stack ran with one
+substitution: `localstack/localstack:4.4.0` (S3, SQS, DynamoDB) in place of the pinned
+image, with the two packaged Lambda zips running in `public.ecr.aws/lambda/dotnet:10` on
+the compose network and a throwaway script standing in for the event source mappings.
+Every other service ran from `docker-compose.yml` as committed.
+
+| Check | Result |
+| --- | --- |
+| `dotnet build` | Passed, 0 warnings, 0 errors |
+| `dotnet test` (LocalStack 4.4.0 through `SETTLEDESK_TEST_AWS_ENDPOINT`) | Passed, 385 of 385, 0 skipped |
+| `ng build`, `ng test --watch=false` | Passed; 72 of 72 |
+| `sh -n bootstrap.sh`, `docker compose config -q` (dummy values) | Passed |
+| All dashboards load with data after uploading the sample set | Five dashboards provisioned from file. Every panel query was run through Grafana: 44 of 45 panels return data. The one without is **Database errors seen by the services**, which is empty when nothing is wrong (a later run filled it: after a restart the token-free LocalStack had lost its idempotency table, the same invoice was uploaded again, and the unique index of ADR-0026 stopped the second insert). Ingest pipeline and Reconciliation were also read in the browser. |
+| `docker compose down` then `up` keeps dashboards and alerts | Passed: after `down` (0 containers) and `up`, 5 dashboards and 7 alert rules, all with provenance `file` |
+| Prometheus `/targets` shows every target up | 8 of 8 up: prometheus, api, ops-exporter, traefik, alertmanager, grafana, loki, alloy |
+| A Loki query by one documentId returns lines from the API and the worker | `{service=~".+"} \| documentId="<id>"` for the invoice returned 3 lines: `api` ("Stored document ..."), `worker-extract` ("Extracted document ... INV-8841") and `worker-match` ("Matched document ..."); the two worker lines share one trace id |
+| Each alert rule exists in Grafana with a runbook link that resolves to a file | 7 rules read from Grafana's API, all evaluating (`inactive/ok`); every `runbook_url` path exists under `docs/runbooks`. Also automated in `ObservabilityConfigTests`. |
+| Worker metrics arrive over OTLP | `settledesk_documents_processed_total` 3 per stage after the upload, `settledesk_documents_failed_total` 0, stage duration histogram, one series per execution environment |
+| `idempotency-rejections-spike` has real data (issue #8) | The invoice's match message was sent again repeatedly; the match function dropped 8 deliveries, `settledesk_idempotency_rejections_total{stage="Match"}` read 8 (one per "Duplicate delivery" log line), the rule went to `firing`, and Alertmanager showed it with severity low, the summary and the RB-005 link |
+| Tempo (profile `tracing`) | Started; traces from `api`, `worker-extract` and `worker-match`; one trace holds the `extract` and the `match` span |
+| gitleaks | Passed, no leaks found (history, and the staged files in the pre-commit hook) |
+
+**Not verified**
+
+Checks that need the pinned LocalStack image and therefore a token. With `.env` in place
+they are: `make up`, then `docker compose ps -a`.
+
+- A full `docker compose up` of the committed file with `bootstrap` exiting 0, and every
+  service healthy in one run. (`loki` and `tempo` have no healthcheck, ADR-0034.)
+- Lambda deployment inside LocalStack (`create-function`, the event source mappings,
+  `LAMBDA_DOCKER_NETWORK`, the `dotnet10` runtime), as in Phases 2 and 3.
+- Functions started by LocalStack pushing OTLP metrics to `prometheus:9090`. Here the same
+  zips did so from hand-started containers on the same network.
+- Alloy picking up the logs of the containers LocalStack starts for the functions. The
+  rule keeps containers whose name contains `-lambda-`; here the hand-started containers
+  carried the compose project label instead.
+- The other six alerts firing. Their expressions evaluate without error against real
+  series; only `idempotency-rejections-spike` was driven over its threshold. Phase 5
+  injects the failures.
+- `EmfMetrics` in AWS (unit tests only).
+- Runbook links open on GitHub only once this PR is merged to `main`.
+- RB-002's redrive as one drill. `start-message-move-task`, `receive-message` with
+  visibility timeout 0 and `get-queue-attributes` were each run against LocalStack 4.4.0
+  on an empty dead-letter queue. The `lambda` commands in RB-004 were not run.
+- The API and edge, Database and Lambda workers dashboards were checked by query, not by
+  eye.
+- Playwright end-to-end tests are still not written.
+
+**Decisions made:** ADR-0031 to ADR-0038 in `docs/DECISIONS.md`.
+
+**Problems hit and fixed**
+
+- Grafana refused to start: an alert rule with `__dashboardUid__` must also have
+  `__panelId__`. The rules now carry a plain `dashboard_url`.
+- A counter that first appears at 1 is invisible to `increase()`, so the first duplicate
+  would never have alerted. The functions report their counters at zero on cold start.
+- The Loki and Tempo images have no shell, so no healthcheck is possible (ADR-0034).
+- SQS has no "oldest message age" API; the age is read from the ledger (ADR-0033).
+
 ## Open issues
 
 - **LocalStack with the pinned image is unverified** (see Phase 2, "Not verified"). After
@@ -261,6 +347,10 @@ throwaway script standing in for the two event source mappings.
   notification. Then upload the samples as described in the README.
 - The match Lambda has never been deployed by `bootstrap.sh` in LocalStack (see Phase 3,
   "Not verified"). If it cannot reach `sqlserver`, check `LAMBDA_DOCKER_NETWORK`.
+- With the pinned image, also confirm the Phase 4 items: worker metrics in Prometheus
+  (`settledesk_documents_processed_total` after an upload) and worker lines in Loki
+  (`{service=~"worker-.+"}`). See Phase 4, "Not verified".
+- Six of the seven alerts have never fired; Phase 5 injects the failures.
 - The Claude extractor has only run against a stubbed HTTP handler.
 - An upload that fails at S3 leaves a `RECEIVED` document behind (ADR-0018).
 - **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or

@@ -7,6 +7,7 @@ using Serilog.Formatting.Compact;
 using SettleDesk.Application;
 using SettleDesk.Application.Processing;
 using SettleDesk.Infrastructure;
+using SettleDesk.Infrastructure.Telemetry;
 
 namespace SettleDesk.Workers.Extract;
 
@@ -35,6 +36,7 @@ public static class Startup
 
         services.AddLogging(logging => logging.ClearProviders().AddSerilog(logger, dispose: true));
         services.AddSingleton(TimeProvider.System);
+        services.AddWorkerTelemetry(configuration, "worker-extract");
         services.AddApplication();
         services.AddExtractStage(new PipelineOptions
         {

@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Observability;
 using SettleDesk.Application.Processing;
 using SettleDesk.Domain.Documents;
 using SettleDesk.Domain.Processing;
@@ -19,6 +20,7 @@ public class ExtractDocumentHandlerTests
     private readonly InMemoryDocumentStore _store = new();
     private readonly InMemoryIdempotencyStore _idempotency = new();
     private readonly RecordingExtractionPublisher _publisher = new();
+    private readonly RecordingMetrics _metrics = new();
     private readonly FixedTimeProvider _time = new(Now);
     private readonly string _key = Document.BuildStorageKey(SubmissionId, DocumentId);
     private readonly ExtractDocumentHandler _handler;
@@ -41,6 +43,7 @@ public class ExtractDocumentHandlerTests
             _ledger,
             _idempotency,
             _publisher,
+            _metrics,
             new PipelineOptions(),
             _time,
             NullLogger<ExtractDocumentHandler>.Instance);
@@ -102,6 +105,45 @@ public class ExtractDocumentHandlerTests
         _publisher.Messages.Should().ContainSingle("a second message to match-queue could become a second invoice");
         _ledger.Single(DocumentId).Should().BeSameAs(before, "a duplicate delivery writes nothing");
         rejections.Count(ProcessingStage.Extract).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Each_delivery_is_counted_once_with_its_outcome_and_duration()
+    {
+        await SeedReceivedAsync(SampleText.CommercialInvoice);
+
+        await _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+        await _handler.HandleAsync(Delivery(2), TestContext.Current.CancellationToken);
+
+        _metrics.Total(PipelineMetricNames.DocumentsProcessed, "Extract").Should().Be(1, "the duplicate did no work");
+        _metrics.Total(PipelineMetricNames.DocumentsFailed, "Extract").Should().Be(0);
+        _metrics.Total(PipelineMetricNames.IdempotencyRejections, "Extract").Should().Be(1);
+        _metrics.Outcomes("Extract").Should().Equal("succeeded", "duplicate");
+        _metrics.Durations.Should().OnlyContain(d => d.Name == PipelineMetricNames.StageDuration && d.Seconds >= 0);
+    }
+
+    [Fact]
+    public async Task A_failed_delivery_is_counted_as_failed()
+    {
+        await SeedReceivedAsync("corrupt");
+
+        await FluentActions.Awaiting(() => _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<Exception>();
+
+        _metrics.Total(PipelineMetricNames.DocumentsFailed, "Extract").Should().Be(1);
+        _metrics.Total(PipelineMetricNames.DocumentsProcessed, "Extract").Should().Be(0);
+        _metrics.Outcomes("Extract").Should().Equal("failed");
+    }
+
+    [Fact]
+    public async Task The_extraction_message_carries_the_trace_of_the_delivery()
+    {
+        await SeedReceivedAsync(SampleText.CommercialInvoice);
+        using var activity = new System.Diagnostics.Activity("extract").Start();
+
+        await _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+
+        _publisher.Messages.Should().ContainSingle().Which.TraceParent.Should().Be(activity.Id);
     }
 
     [Fact]

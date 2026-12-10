@@ -1,0 +1,11 @@
+# Firing alerts go to the Alertmanager container.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: alertmanager
+    receivers:
+      - uid: settledesk-alertmanager
+        type: prometheus-alertmanager
+        settings:
+          url: http://alertmanager:9093

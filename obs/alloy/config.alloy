@@ -1,0 +1,79 @@
+// Ships container logs to Loki. Alloy reads them through the Docker socket, so the
+// services only write JSON to standard output and know nothing about Loki.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "settledesk" {
+  targets = discovery.docker.containers.targets
+
+  // Keep this project's containers, and the Lambda containers LocalStack starts for the
+  // workers (they are not compose services; their names contain "-lambda-").
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project", "__meta_docker_container_name"]
+    separator     = ";"
+    regex         = "settledesk;.*|.*;/.*-lambda-.*"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // The compose service name, until the log line itself says which service wrote it.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "settledesk" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.settledesk.output
+  forward_to = [loki.process.settledesk.receiver]
+}
+
+loki.process "settledesk" {
+  // The C# .NET services write compact JSON: @l is the level (absent for Information),
+  // @tr the trace id. Lines that are not JSON pass through unchanged.
+  stage.json {
+    expressions = {
+      service      = "service",
+      level        = "\"@l\"",
+      documentId   = "DocumentId",
+      submissionId = "SubmissionId",
+      traceId      = "\"@tr\"",
+    }
+  }
+
+  stage.template {
+    source   = "level"
+    template = "{{ if .Value }}{{ .Value }}{{ else }}Information{{ end }}"
+  }
+
+  stage.labels {
+    values = {
+      service = "",
+      level   = "",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      documentId   = "",
+      submissionId = "",
+      traceId      = "",
+    }
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

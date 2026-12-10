@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SettleDesk.Application.Auth;
 using SettleDesk.Application.Documents;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
@@ -58,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<ISubmissionRepository, SubmissionRepository>();
         services.AddScoped<ISettlementRepository, SettlementRepository>();
         services.AddScoped<ISettlementReadStore, SettlementReadStore>();
+        services.AddScoped<ISettlementStatistics, SettlementStatisticsStore>();
         services.AddSingleton(MatchingPolicyFrom(configuration));
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         return services;
@@ -78,6 +80,8 @@ public static class DependencyInjection
         services.AddSingleton<ILedger, DynamoDbLedger>();
         services.AddSingleton<IIdempotencyStore, DynamoDbIdempotencyStore>();
         services.AddSingleton<IExtractionPublisher, SqsExtractionPublisher>();
+        services.AddSingleton<IQueueStatistics, SqsQueueStatistics>();
+        services.AddSingleton<ILedgerStatistics, DynamoDbLedgerStatistics>();
         return services;
     }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SettleDesk.Application.Observability;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Contracts.Documents;
 using SettleDesk.Contracts.Messages;
@@ -23,6 +24,7 @@ public sealed partial class MatchDocumentHandler(
     ILedger ledger,
     IIdempotencyStore idempotency,
     ISettlementRepository settlement,
+    IMetrics metrics,
     MatchingPolicy policy,
     PipelineOptions options,
     TimeProvider timeProvider,
@@ -31,12 +33,15 @@ public sealed partial class MatchDocumentHandler(
     public async Task HandleAsync(MatchDocumentCommand command, CancellationToken cancellationToken)
     {
         var message = command.Message;
+        using var scope = logger.ForDocument(message.DocumentId, message.SubmissionId);
+        var started = timeProvider.GetTimestamp();
         var key = IdempotencyKey.Compute(message.Bucket, message.ObjectKey, message.ETag, ProcessingStage.Match);
 
         switch (await idempotency.TryBeginAsync(key, ProcessingStage.Match, message.DocumentId, cancellationToken))
         {
             case IdempotencyClaim.AlreadyCompleted:
-                PipelineMetrics.IdempotencyRejected(ProcessingStage.Match);
+                metrics.IdempotencyRejected(ProcessingStage.Match);
+                metrics.StageFinished(ProcessingStage.Match, PipelineMetrics.OutcomeDuplicate, timeProvider.GetElapsedTime(started));
                 LogDuplicate(logger, message.DocumentId, command.ReceiveCount);
                 return;
             case IdempotencyClaim.InProgress:
@@ -72,10 +77,12 @@ public sealed partial class MatchDocumentHandler(
                 cancellationToken);
 
             await idempotency.CompleteAsync(key, cancellationToken);
+            metrics.StageFinished(ProcessingStage.Match, PipelineMetrics.OutcomeSucceeded, timeProvider.GetElapsedTime(started));
             LogMatched(logger, message.DocumentId, extracted.DocumentType, status.ToWire(), command.ReceiveCount);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            metrics.StageFinished(ProcessingStage.Match, PipelineMetrics.OutcomeFailed, timeProvider.GetElapsedTime(started));
             await idempotency.ReleaseAsync(key, cancellationToken);
             await ledger.RecordAttemptAsync(
                 new LedgerUpdate
@@ -139,7 +146,7 @@ public sealed partial class MatchDocumentHandler(
         {
             // The same invoice arrived another way (a second upload of the same document, or a
             // claim that expired). The first one stands and this document is done.
-            PipelineMetrics.IdempotencyRejected(ProcessingStage.Match);
+            metrics.IdempotencyRejected(ProcessingStage.Match);
             LogInvoiceExists(logger, invoice.Reference, message.DocumentId);
             return LedgerStatus.Completed;
         }

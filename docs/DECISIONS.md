@@ -57,8 +57,22 @@ Added on 2026-12-09 for Phase 3:
 | Anthropic API version sent by that SDK | `anthropic-version: 2026-10-21`, `POST /v1/messages`, key as `Authorization: Bearer` | Observed in the stubbed HTTP handler of `ClaudeDocumentExtractorTests` |
 | Claude Haiku model id | `claude-haiku-5-5`, unchanged | Anthropic docs, models overview |
 
-Not yet verified (deferred to the phase that first uses them): the observability images
-(Phase 4) and the Terraform and provider versions (Phase 6).
+Added on 2026-12-09 for Phase 4:
+
+| Item | Verified value | Source |
+| --- | --- | --- |
+| Prometheus | `prom/prometheus:v3.16.0` | GitHub releases, Docker Hub tags; pulled and run |
+| Alertmanager | `prom/alertmanager:v0.35.1` | GitHub releases, Docker Hub tags; pulled and run |
+| Grafana | `grafana/grafana:13.4.0` | GitHub releases, Docker Hub tags; pulled and run |
+| Loki | `grafana/loki:3.7.11` | GitHub releases, Docker Hub tags; pulled and run |
+| Alloy | `grafana/alloy:v1.22.1` | GitHub releases, Docker Hub tags; pulled and run |
+| Tempo | `grafana/tempo:2.10.10` (latest 2.x; 3.1.1 is the latest overall, see ADR-0037) | GitHub releases, Docker Hub tags |
+| OpenTelemetry, OpenTelemetry.Extensions.Hosting, OpenTelemetry.Exporter.OpenTelemetryProtocol | 1.21.0 | nuget.org |
+| OpenTelemetry.Instrumentation.AspNetCore / .Runtime / .SqlClient | 1.21.0 | nuget.org |
+| OpenTelemetry.Exporter.Prometheus.AspNetCore | 1.21.0-beta.1 (no stable version exists, see ADR-0031) | nuget.org |
+
+Not yet verified (deferred to the phase that first uses them): the Terraform and provider
+versions (Phase 6).
 
 ## ADR-0001: Target .NET 10
 
@@ -520,3 +534,126 @@ or `QUARANTINED`. `EXTRACTED` shows as work in progress, because matching follow
 **Decision.** `SettlementApiTests` create a fresh database for each test
 (`SqlServerFixture.CreateDatabaseAsync`) on the shared SQL Server container, because the
 tests realize the same seeded delivery and write the same invoice.
+
+## ADR-0031: OpenTelemetry for metrics, with a pre-release Prometheus exporter
+
+**Context.** The API must expose `/metrics` with request rate, latency histograms and the
+5xx rate. ASP.NET Core, Kestrel, EF Core and SqlClient already publish those numbers
+through `System.Diagnostics.Metrics`.
+
+**Decision.** The API and the ops-exporter use the OpenTelemetry SDK and serve `/metrics`
+with `OpenTelemetry.Exporter.Prometheus.AspNetCore`. That package has only ever shipped
+pre-release versions; 1.21.0-beta.1 is pinned, and it is the one pre-release dependency in
+the solution. `/metrics` is on the API's own port and outside `/api`, so Traefik does not
+route to it and it needs no token.
+
+**Alternatives.** `prometheus-net` is stable but is a second metrics API next to the one
+the framework uses. Pushing the API's metrics over OTLP as well would lose the `up` signal
+that a scrape gives for free.
+
+## ADR-0032: Worker metrics behind `IMetrics`: OTLP push locally, EMF in AWS
+
+**Context.** A Lambda function cannot be scraped, and it is frozen between invocations.
+
+**Decision.** Application code counts through `IMetrics` (`Count`, `RecordSeconds`,
+`Flush`). `Metrics:Provider` selects the implementation: `Otlp` (local) records to a
+`Meter` that the OpenTelemetry SDK exports to Prometheus' OTLP receiver
+(`--web.enable-otlp-receiver`); `Emf` writes CloudWatch Embedded Metric Format lines to
+stdout; `None` records nowhere. Each function calls `Flush` at the end of every
+invocation, and a failed flush is logged and never fails the batch. Temporality is
+cumulative. Each execution environment reports under its own `service.instance.id`, so two
+warm copies of a function are two series and not one series that jumps backwards. At cold
+start a function reports its counters at zero, so the first failure is a rise from 0 to 1;
+without that, a counter that first appears at 1 is invisible to `increase()` and the alert
+would miss the first event.
+
+**Consequences.** Prometheus maps `service.name` to `job` and the instance id to
+`instance`; counters gain `_total` and durations `_seconds`. One short series per
+execution environment is acceptable locally. The EMF writer is covered by unit tests and
+has not run in AWS (Phase 6).
+
+## ADR-0033: Ledger statistics by scan, and message age read from the ledger
+
+**Context.** The ops-exporter must expose ledger status counts and the age of the oldest
+message. SQS has no API for the oldest message age (CloudWatch computes
+`ApproximateAgeOfOldestMessage`); receiving a message to read its timestamp would use up
+one of its three deliveries.
+
+**Decision.** Every 15 seconds the ops-exporter scans the ledger table and counts items
+per status. `settledesk_queue_oldest_message_age_seconds` is the age of the oldest
+document still waiting for the stage a queue feeds: `RECEIVED` or `EXTRACTING` for
+`ingest-queue`, `EXTRACTED` or `MATCHING` for `match-queue`. Queue depths come from
+`GetQueueAttributes`.
+
+**Consequences.** A scan is fine for a local table of hundreds of items. In AWS the
+queue age comes from CloudWatch and the counts from a status index or a counter item; that
+is decided with the Terraform in Phase 6. The age measures what a user cares about (how
+long a document has waited) and keeps growing if a message is lost, which a queue metric
+would not show.
+
+## ADR-0034: Loki and Tempo run without a container healthcheck
+
+**Context.** Every service should have a healthcheck. The Loki and Tempo images contain
+the binary and nothing else: no shell, no `wget`, no `curl`.
+
+**Decision.** Those two services have no healthcheck, and the services that need them
+wait with `condition: service_started`. Prometheus scrapes Loki, so `/targets` shows its
+health. Alloy has `bash` only; its healthcheck reads `/-/ready` through `/dev/tcp`.
+
+**Alternatives.** A custom image that adds a probe binary means building and pinning one
+more image for a check that Prometheus already performs.
+
+## ADR-0035: Alert rules are Grafana-managed and notify through Alertmanager
+
+**Decision.** The alert rules are Grafana alert rules provisioned from
+`obs/grafana/provisioning/alerting/rules.yml`, because the acceptance check asks for each
+rule to exist in Grafana. Grafana sends firing alerts to the Alertmanager container through
+a provisioned contact point; Alertmanager does grouping and would do routing to people. It
+has one receiver with no integration, since nothing outside the machine should be
+notified. Every rule carries `runbook_url`, pointing at the file on `main` in GitHub, and
+`dashboard_url`. Rules have no `__dashboardUid__` annotation: Grafana rejects it without a
+`__panelId__`, and panel ids are an output of the dashboard files.
+
+**Consequences.** The rules are not in Prometheus, so Prometheus' own `/alerts` page is
+empty; look in Grafana or Alertmanager. A runbook link resolves on GitHub once the phase's
+PR is merged; a test checks that every linked file exists in the repository.
+
+## ADR-0036: Logs through Alloy, ids as structured metadata, and how far a trace reaches
+
+**Decision.** Alloy reads container logs through the Docker socket (read-only) and sends
+them to Loki with the labels `service`, `level` and `container`. From each JSON line it
+lifts `documentId`, `submissionId` and `traceId` into Loki structured metadata, not
+labels: they have one value per document and would create a stream each. The handlers
+open a log scope with both ids, so every line written while a document is processed
+carries them; `{service=~".+"} | documentId="<id>"` returns the API and both workers. A
+derived field on `documentId` opens the Ingest pipeline dashboard for that document, which
+is the jump from a spike to its logs.
+
+The extract function puts its trace context on the message to `match-queue`
+(`DocumentExtractedMessage.TraceParent`), so extract and match share a trace id. The API
+request that uploaded the file is a separate trace: an S3 notification carries no trace
+context, and writing one into object metadata was judged not worth a second S3 call per
+message. The document id joins the two.
+
+**Consequences.** Mounting the Docker socket into Alloy is a local-only choice. The
+functions run in containers that LocalStack starts; their output reaches Loki only if
+Alloy can see those containers, which is unverified with the pinned LocalStack image (see
+`docs/PROGRESS.md`).
+
+## ADR-0037: Tempo 2.10 behind the `tracing` profile
+
+**Decision.** Tracing is off by default: `TRACING_OTLP_ENDPOINT` is empty and no trace
+exporter is registered. `make up-tracing` starts Tempo and points the API and the workers
+at it. Tempo is pinned to 2.10.10, the last 2.x: it runs as one process with a local
+directory. Tempo 3 changed the architecture of the single binary, and learning it buys
+nothing for an optional local profile.
+
+## ADR-0038: Dashboards are JSON files written for this system
+
+**Decision.** The five dashboards in `obs/grafana/dashboards` are provisioned read-only
+(`editable: false`) into the folder SettleDesk with fixed uids, which alert annotations,
+runbooks and derived fields link to. Each panel has a description that says what the
+number means and which alert watches it. Log panels show `service: message` and keep the
+raw JSON line in the details. The Reconciliation dashboard shows the desk's state
+(invoices, discrepancies, documents that need a person); the panels for the nightly run
+are added with the state machine in Phase 6.
