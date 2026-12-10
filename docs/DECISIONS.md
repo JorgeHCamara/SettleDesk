@@ -255,3 +255,21 @@ database is a throwaway container; AWS uses IAM tokens.
 
 **Consequences.** Endpoints stay thin and the same Application code will serve the Lambda
 workers. The web app keeps its session in `sessionStorage`, which ends with the tab.
+
+## ADR-0015: The `.env` deny rule in `.claude/settings.json` names real env files only
+
+**Context.** The deny list held `Read(./.env)` and `Read(./.env.*)`. The wildcard also
+matched `.env.example`, so Claude Code could neither read nor edit the one env file that is
+meant to be committed, and `.env.example` fell behind `docker-compose.yml` by two
+variables (`SEED_USER_PASSWORD`, `JWT_SIGNING_KEY`).
+
+**Decision.** Jorge replaced the wildcard in commit `b4cf747` (requested in the PR #3
+review). The deny list now holds `Read(./.env)`, `Read(./.env.local)`,
+`Read(./.env.*.local)`, `Read(./.env.development)` and `Read(./.env.production)`. Claude
+Code did not make this edit: a change that loosens the rules governing its own session is
+committed by a person.
+
+**Consequences.** `.env.example` is readable and editable again, and it lists every
+variable the compose file reads. Real env files stay unreadable. A new env file with a
+name outside that list (for example `.env.staging`) is not covered, so add its name to the
+deny list before creating it.

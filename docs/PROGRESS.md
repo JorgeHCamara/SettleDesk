@@ -85,7 +85,14 @@ Authorized by issue [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2).
 | `ng test --watch=false` | 17 of 17 |
 | Line coverage from unit tests | Domain 80.5 percent, Application 88.1 percent |
 
-**Decisions made:** ADR-0009 to ADR-0014 in `docs/DECISIONS.md`.
+**Decisions made:** ADR-0009 to ADR-0015 in `docs/DECISIONS.md`.
+
+**Review fix on PR #3**
+
+- Jorge narrowed the env deny rule in `.claude/settings.json` (commit `b4cf747`,
+  ADR-0015), which made `.env.example` editable.
+- `.env.example` now lists `SEED_USER_PASSWORD` and `JWT_SIGNING_KEY`, so it covers every
+  variable `docker-compose.yml` reads.
 
 **Reviewer notes from issue #2**
 
@@ -99,10 +106,6 @@ Authorized by issue [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2).
   there is no `LOCALSTACK_AUTH_TOKEN` on this machine. After adding `.env`, run `make up`
   and `docker compose ps -a`; `bootstrap` should exit 0 after creating the
   `settledesk-documents` bucket.
-- **`.env.example` is out of date by two optional variables.** `.claude/settings.json`
-  denies `Read(./.env.*)`, which also blocks Claude Code from editing `.env.example`.
-  Jorge needs to add `SEED_USER_PASSWORD` and `JWT_SIGNING_KEY` (text in the Phase 1 PR),
-  or narrow that rule so `.env.example` is writable.
 - **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or
   `^24.15.0`, Terraform (Phase 6), gitleaks and GNU Make (optional). Everything so far
   runs through Docker.
