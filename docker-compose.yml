@@ -9,6 +9,11 @@ x-api-environment: &api-environment
   Database__ConnectionString: "Server=sqlserver,1433;Database=SettleDesk;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env (see .env.example)};Encrypt=True;TrustServerCertificate=True"
   # Optional. Empty means the API generates a random development key at startup.
   Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
+  # LocalStack stands in for AWS. It accepts any credentials; these are not real keys.
+  Aws__ServiceUrl: http://localstack:4566
+  Aws__Region: ${AWS_REGION:-ca-central-1}
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
 
 services:
   traefik:
@@ -55,6 +60,9 @@ services:
       sqlserver:
         condition: service_healthy
       db-migrate:
+        condition: service_completed_successfully
+      # The bucket, queues, tables and the extract Lambda exist before the API takes uploads.
+      bootstrap:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
@@ -120,10 +128,13 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # One-shot: creates the local AWS resources in LocalStack, then exits.
+  # One-shot: creates the local AWS resources in LocalStack and deploys the extract Lambda,
+  # then exits. The image holds the AWS CLI, the script and the packaged Lambda.
   bootstrap:
-    image: amazon/aws-cli:2.43.5
-    entrypoint: ["/bin/sh", "/bootstrap/bootstrap.sh"]
+    build:
+      context: .
+      dockerfile: infra/local/bootstrap/Dockerfile
+    image: settledesk/bootstrap:local
     environment:
       AWS_ENDPOINT_URL: http://localstack:4566
       AWS_DEFAULT_REGION: ${AWS_REGION:-ca-central-1}
@@ -131,8 +142,7 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       DOCUMENTS_BUCKET: settledesk-documents
-    volumes:
-      - ./infra/local/bootstrap:/bootstrap:ro
+      EXTRACTION_PROVIDER: ${EXTRACTION_PROVIDER:-Deterministic}
     depends_on:
       localstack:
         condition: service_healthy

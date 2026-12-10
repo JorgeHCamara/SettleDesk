@@ -1,0 +1,78 @@
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0 auto;
+  max-width: 56rem;
+  padding: 1rem;
+}
+
+h1 {
+  font: var(--mat-sys-headline-small);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  font: var(--mat-sys-title-large);
+  margin: 0.5rem 0 0;
+}
+
+p {
+  margin: 0;
+}
+
+.review__header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.review__message {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.review__fields {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  margin: 0;
+}
+
+.review__field dt {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-medium);
+}
+
+.review__field dd {
+  font: var(--mat-sys-body-large);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.review__scroll {
+  overflow-x: auto;
+}
+
+.review__attempts {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.review__attempts th,
+.review__attempts td {
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.review__attempt--failed td {
+  color: var(--mat-sys-error);
+}
+
+.review a[matButton] {
+  align-self: flex-start;
+}

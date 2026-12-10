@@ -1,0 +1,83 @@
+<section class="review" aria-labelledby="review-heading">
+  @switch (state()) {
+    @case ('loading') {
+      <h1 id="review-heading">Document</h1>
+      <mat-progress-bar mode="indeterminate" aria-label="Loading the document" />
+    }
+    @case ('not-found') {
+      <h1 id="review-heading">Document not found</h1>
+      <p class="review__message">There is no document with this id.</p>
+      <a matButton="outlined" routerLink="/upload">Go to uploads</a>
+    }
+    @case ('error') {
+      <h1 id="review-heading">Document</h1>
+      <div class="review__message" role="alert">
+        <p>The document could not be loaded.</p>
+        <button matButton="outlined" type="button" (click)="reload()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (document(); as current) {
+        <div class="review__header">
+          <h1 id="review-heading">{{ current.fileName }}</h1>
+          <span aria-live="polite"><app-status-chip [status]="current.status" /></span>
+        </div>
+        <p class="review__message">
+          Uploaded {{ current.uploadedAt | date: 'yyyy-MM-dd HH:mm:ss' }} · last update
+          {{ current.updatedAt | date: 'yyyy-MM-dd HH:mm:ss' }}
+        </p>
+        @if (working()) {
+          <mat-progress-bar mode="indeterminate" aria-label="The document is being processed" />
+        }
+
+        <h2>Extracted fields</h2>
+        @if (fields().length > 0) {
+          <dl class="review__fields">
+            @for (field of fields(); track field.label) {
+              <div class="review__field">
+                <dt>{{ field.label }}</dt>
+                <dd>{{ field.value }}</dd>
+              </div>
+            }
+          </dl>
+        } @else if (current.status === 'NEEDS_ATTENTION') {
+          <p class="review__message">No fields could be read from this document. An operator has to look at it.</p>
+        } @else {
+          <p class="review__message">The fields appear here once the document has been read.</p>
+        }
+
+        <h2>Processing attempts</h2>
+        @if (current.attempts.length === 0) {
+          <p class="review__message">No attempts recorded yet.</p>
+        } @else {
+          <div class="review__scroll">
+            <table class="review__attempts">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Delivery</th>
+                  <th scope="col">Outcome</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (attempt of current.attempts; track $index) {
+                  <tr [class.review__attempt--failed]="attempt.outcome === 'Failed'">
+                    <td>{{ attempt.at | date: 'HH:mm:ss' }}</td>
+                    <td>{{ attempt.stage }}</td>
+                    <td>{{ attempt.receiveCount ?? '' }}</td>
+                    <td>{{ attempt.outcome }}</td>
+                    <td>{{ attempt.error ?? '' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        <a matButton="outlined" routerLink="/upload" [queryParams]="{ submission: current.submissionId }">Back to the submission</a>
+      }
+    }
+  }
+</section>

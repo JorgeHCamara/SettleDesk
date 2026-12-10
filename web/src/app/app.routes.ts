@@ -9,6 +9,18 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./features/contracts/contracts').then((m) => m.Contracts),
   },
+  {
+    path: 'upload',
+    title: 'Upload documents · SettleDesk',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/upload/upload').then((m) => m.Upload),
+  },
+  {
+    path: 'documents/:id',
+    title: 'Document review · SettleDesk',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/document-review/document-review').then((m) => m.DocumentReview),
+  },
   { path: '', pathMatch: 'full', redirectTo: 'contracts' },
   { path: '**', redirectTo: 'contracts' },
 ];
