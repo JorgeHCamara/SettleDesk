@@ -1,0 +1,18 @@
+# Alertmanager for the local stack. Grafana evaluates the alert rules and sends the firing
+# alerts here (contact point "alertmanager"). Nothing is forwarded anywhere: this is a lab,
+# and the receiver below has no integrations. Open http://localhost:9093 to see what fires.
+route:
+  receiver: lab
+  group_by: [alertname, queue, stage]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: lab
+
+inhibit_rules:
+  # A DLQ that is filling explains an old message on the queue in front of it.
+  - source_matchers: [alertname = "ingest-dlq-not-empty"]
+    target_matchers: [alertname = "queue-oldest-message-age-high"]
+    equal: []

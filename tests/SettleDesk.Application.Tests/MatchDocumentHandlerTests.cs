@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Observability;
 using SettleDesk.Application.Processing;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Contracts.Messages;
@@ -24,6 +25,7 @@ public sealed class MatchDocumentHandlerTests : IDisposable
     private readonly InMemoryIdempotencyStore _idempotency = new();
     private readonly InMemorySettlementRepository _settlement = new();
     private readonly RejectionCounter _rejections = new();
+    private readonly RecordingMetrics _metrics = new();
     private readonly FixedTimeProvider _time = new(Now);
     private readonly Contract _contract = new(
         Guid.NewGuid(), "CTR-1042", "Green coffee", 400m, "bag", 120.625m, "CAD", "CIF", SantosId, Guid.NewGuid(), new DateOnly(2026, 9, 14));
@@ -37,7 +39,7 @@ public sealed class MatchDocumentHandlerTests : IDisposable
         _settlement.Contracts.Add(new ContractCandidate(_contract, "Santos Coffee Exporters Ltda"));
         _settlement.Deliveries.Add(_delivery);
         _handler = new MatchDocumentHandler(
-            _ledger, _idempotency, _settlement, new MatchingPolicy(), new PipelineOptions(), _time, NullLogger<MatchDocumentHandler>.Instance);
+            _ledger, _idempotency, _settlement, _metrics, new MatchingPolicy(), new PipelineOptions(), _time, NullLogger<MatchDocumentHandler>.Instance);
     }
 
     public void Dispose() => _rejections.Dispose();
@@ -125,6 +127,19 @@ public sealed class MatchDocumentHandlerTests : IDisposable
         _settlement.Audit.Should().ContainSingle();
         _rejections.Count(ProcessingStage.Match).Should().Be(1);
         _ledger.Single(DocumentId).Should().BeSameAs(before, "a duplicate delivery writes nothing, not even an attempt");
+    }
+
+    [Fact]
+    public async Task Each_delivery_is_counted_once_with_its_outcome()
+    {
+        await SeedExtractedAsync(SampleText.CommercialInvoice);
+
+        await _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
+        await _handler.HandleAsync(Delivery(2), TestContext.Current.CancellationToken);
+
+        _metrics.Total(PipelineMetricNames.DocumentsProcessed, "Match").Should().Be(1);
+        _metrics.Total(PipelineMetricNames.DocumentsFailed, "Match").Should().Be(0);
+        _metrics.Outcomes("Match").Should().Equal("succeeded", "duplicate");
     }
 
     [Fact]

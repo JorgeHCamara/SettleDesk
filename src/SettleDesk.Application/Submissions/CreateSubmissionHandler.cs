@@ -123,6 +123,7 @@ public sealed partial class CreateSubmissionHandler(
                 Attempt = new LedgerAttempt(timeProvider.GetUtcNow(), ProcessingStage.Upload, AttemptOutcome.Succeeded),
             },
             cancellationToken);
+        LogStored(logger, document.Id, document.SubmissionId, document.FileName);
     }
 
     private static async Task<bool> StartsWithPdfMagicAsync(Stream content, CancellationToken cancellationToken)
@@ -136,4 +137,7 @@ public sealed partial class CreateSubmissionHandler(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Accepted submission {SubmissionId} with {DocumentCount} documents")]
     private static partial void LogAccepted(ILogger logger, Guid submissionId, int documentCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stored document {DocumentId} of submission {SubmissionId} as received: {FileName}")]
+    private static partial void LogStored(ILogger logger, Guid documentId, Guid submissionId, string fileName);
 }

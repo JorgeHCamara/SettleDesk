@@ -25,6 +25,11 @@ ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
 ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-haiku-5-5}"
 DATABASE_PROVIDER="${DATABASE_PROVIDER:-SqlServer}"
 MATCHING_TOLERANCE_PERCENT="${MATCHING_TOLERANCE_PERCENT:-0.5}"
+# Where the functions push their metrics (OTLP over HTTP). Empty turns the export off.
+METRICS_OTLP_ENDPOINT="${METRICS_OTLP_ENDPOINT:-}"
+if [ -n "$METRICS_OTLP_ENDPOINT" ]; then METRICS_PROVIDER=Otlp; else METRICS_PROVIDER=None; fi
+# Where the functions send traces. Empty means none (the compose profile "tracing" sets it).
+TRACING_OTLP_ENDPOINT="${TRACING_OTLP_ENDPOINT:-}"
 : "${DATABASE_CONNECTION_STRING:?Set DATABASE_CONNECTION_STRING (the match Lambda writes invoices to the database)}"
 # LocalStack does not check IAM. The role only has to look like an ARN.
 LAMBDA_ROLE="arn:aws:iam::000000000000:role/settledesk-lambda"
@@ -151,6 +156,9 @@ cat > /tmp/extract-environment.json <<JSON
     "Extraction__Provider": $(json_string "$EXTRACTION_PROVIDER"),
     "ANTHROPIC_API_KEY": $(json_string "$ANTHROPIC_API_KEY"),
     "ANTHROPIC_MODEL": $(json_string "$ANTHROPIC_MODEL"),
+    "Metrics__Provider": "${METRICS_PROVIDER}",
+    "Metrics__OtlpEndpoint": $(json_string "$METRICS_OTLP_ENDPOINT"),
+    "Tracing__OtlpEndpoint": $(json_string "$TRACING_OTLP_ENDPOINT"),
     "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"
   }
 }
@@ -171,6 +179,9 @@ cat > /tmp/match-environment.json <<JSON
     "Database__Provider": $(json_string "$DATABASE_PROVIDER"),
     "Database__ConnectionString": $(json_string "$DATABASE_CONNECTION_STRING"),
     "Matching__TolerancePercent": $(json_string "$MATCHING_TOLERANCE_PERCENT"),
+    "Metrics__Provider": "${METRICS_PROVIDER}",
+    "Metrics__OtlpEndpoint": $(json_string "$METRICS_OTLP_ENDPOINT"),
+    "Tracing__OtlpEndpoint": $(json_string "$TRACING_OTLP_ENDPOINT"),
     "Pipeline__MaxReceiveCount": "${MAX_RECEIVE_COUNT}"
   }
 }

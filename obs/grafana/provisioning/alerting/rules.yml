@@ -1,0 +1,250 @@
+# Alert rules, loaded by Grafana at start. Each rule queries Prometheus (A) and compares
+# the result with a threshold (C). A rule with no data is healthy: a worker that has not
+# run reports nothing. Firing alerts go to Alertmanager (contact-points.yml).
+# Every rule links to its runbook in docs/runbooks.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: settledesk
+    folder: SettleDesk
+    interval: 1m
+    rules:
+      - uid: ingest-dlq-not-empty
+        title: ingest-dlq-not-empty
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max by (queue) (settledesk_queue_depth{queue="ingest-dlq"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        labels:
+          severity: high
+        annotations:
+          summary: "Messages are in ingest-dlq"
+          description: "{{ $values.A.Value }} message(s) have been in ingest-dlq for 5 minutes. Each one is a document that failed extraction three times and now shows Needs attention."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-002-ingest-dlq-not-empty.md
+          dashboard_url: http://localhost:3000/d/settledesk-ingest
+      - uid: match-dlq-not-empty
+        title: match-dlq-not-empty
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max by (queue) (settledesk_queue_depth{queue="match-dlq"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        labels:
+          severity: high
+        annotations:
+          summary: "Messages are in match-dlq"
+          description: "{{ $values.A.Value }} message(s) have been in match-dlq for 5 minutes. Each one is an extracted document that failed matching three times."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-002-ingest-dlq-not-empty.md
+          dashboard_url: http://localhost:3000/d/settledesk-ingest
+      - uid: queue-oldest-message-age-high
+        title: queue-oldest-message-age-high
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max by (queue) (settledesk_queue_oldest_message_age_seconds)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [300]
+        labels:
+          severity: medium
+        annotations:
+          summary: "Documents are waiting on {{ $labels.queue }}"
+          description: "The oldest unfinished document has been waiting for {{ $labels.queue }} for {{ $values.A.Value | humanizeDuration }}. The consumer is stopped, slow, or failing."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-004-queue-oldest-message-age-high.md
+          dashboard_url: http://localhost:3000/d/settledesk-ingest
+      - uid: lambda-error-rate-high
+        title: lambda-error-rate-high
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (stage) (increase(settledesk_documents_failed_total[10m])) / clamp_min(sum by (stage) (increase(settledesk_documents_failed_total[10m])) + sum by (stage) (increase(settledesk_documents_processed_total[10m])), 1)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.2]
+        labels:
+          severity: high
+        annotations:
+          summary: "The {{ $labels.stage }} worker is failing"
+          description: "{{ $values.A.Value | humanizePercentage }} of the deliveries of the {{ $labels.stage }} stage failed in the last 10 minutes."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-001-lambda-error-rate-high.md
+          dashboard_url: http://localhost:3000/d/settledesk-workers
+      - uid: api-p95-latency-high
+        title: api-p95-latency-high
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="api", http_route!~"/metrics|/health/.*|/api/health/.*"}[5m])))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [1]
+        labels:
+          severity: medium
+        annotations:
+          summary: "The API is slow"
+          description: "The 95th percentile of API request duration has been {{ $values.A.Value | humanizeDuration }} for 5 minutes (threshold 1 s)."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-003-api-p95-latency-high.md
+          dashboard_url: http://localhost:3000/d/settledesk-api
+      - uid: api-5xx-rate-high
+        title: api-5xx-rate-high
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(http_server_request_duration_seconds_count{job="api", http_response_status_code=~"5.."}[5m])) / sum(rate(http_server_request_duration_seconds_count{job="api"}[5m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+        labels:
+          severity: high
+        annotations:
+          summary: "The API is returning errors"
+          description: "{{ $values.A.Value | humanizePercentage }} of API requests ended in a 5xx status over the last 5 minutes (threshold 5 percent)."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-006-api-5xx-rate-high.md
+          dashboard_url: http://localhost:3000/d/settledesk-api
+      - uid: idempotency-rejections-spike
+        title: idempotency-rejections-spike
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (stage) (increase(settledesk_idempotency_rejections_total[10m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [5]
+        labels:
+          severity: low
+        annotations:
+          summary: "Duplicate deliveries on the {{ $labels.stage }} stage"
+          description: "{{ printf \"%.0f\" $values.A.Value }} duplicate deliveries were dropped by the {{ $labels.stage }} stage in 10 minutes. No invoice is duplicated; find out who is sending twice."
+          runbook_url: https://github.com/JorgeHCamara/SettleDesk/blob/main/docs/runbooks/RB-005-idempotency-rejections-spike.md
+          dashboard_url: http://localhost:3000/d/settledesk-workers

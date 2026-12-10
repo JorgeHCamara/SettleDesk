@@ -34,6 +34,19 @@ public sealed class ApiTests : IDisposable
         _factory.Dispose();
     }
 
+    [Fact]
+    public async Task Metrics_are_scraped_without_a_token_and_show_request_durations_by_route()
+    {
+        (await _client.GetAsync("/api/contracts", TestContext.Current.CancellationToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var response = await _client.GetAsync("/metrics", TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        body.Should().Contain("http_server_request_duration_seconds_bucket");
+        body.Should().MatchRegex("http_server_request_duration_seconds_count\\{[^}]*http_response_status_code=\"401\"[^}]*http_route=\"/api/contracts\"");
+    }
+
     private async Task<LoginResponse> LoginAsync(string email)
     {
         var response = await _client.PostAsJsonAsync(

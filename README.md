@@ -99,6 +99,44 @@ the model (`claude-haiku-5-5` by default). Nothing else changes between the two 
 The API is at <http://localhost/api> and its OpenAPI document at
 <http://localhost/api/openapi/v1.json>.
 
+### See what the system is doing
+
+The same `docker compose up` starts Prometheus, Alertmanager, Grafana, Loki and Alloy.
+Everything is provisioned from files in `obs/`, so `docker compose down` and `up` bring
+the same dashboards and alerts back.
+
+| What | Where |
+| --- | --- |
+| Grafana (no sign-in needed to read; `admin` and `GRAFANA_ADMIN_PASSWORD` to edit) | <http://localhost:3000> |
+| Prometheus targets | <http://localhost:9090/targets> |
+| Alertmanager | <http://localhost:9093> |
+
+Grafana opens on **Ingest pipeline**. The other dashboards are **API and edge**,
+**Database**, **Lambda workers** and **Reconciliation**; each links to the rest.
+
+- The API serves `/metrics` (request rate, duration histograms, status codes, EF Core and
+  SQL timings). The ops-exporter turns queue depth, dead-letter depth, the age of the
+  oldest unfinished document and the ledger status counts into gauges.
+- A Lambda function cannot be scraped, so the workers push their counters to Prometheus
+  over OTLP at the end of each invocation, behind `IMetrics`. In AWS the same interface
+  writes CloudWatch Embedded Metric Format lines.
+- Every log line about a document carries `documentId`, `submissionId` and `traceId`. To
+  go from a spike to the logs: open a line in **Pipeline warnings and errors**, choose
+  **All logs for this document**, and the dashboard shows that document's path through the
+  API and both workers. The same in Explore, with the Loki data source:
+
+  ```logql
+  {service=~".+"} | documentId="<document id>"
+  ```
+
+- Alerts (Grafana, Alerting, folder SettleDesk): `ingest-dlq-not-empty`,
+  `match-dlq-not-empty`, `queue-oldest-message-age-high`, `lambda-error-rate-high`,
+  `api-p95-latency-high`, `api-5xx-rate-high`, `idempotency-rejections-spike`. Each links
+  to its runbook in `docs/runbooks`.
+- Traces are optional: `make up-tracing` (or `TRACING_OTLP_ENDPOINT=http://tempo:4318/v1/traces`
+  with `docker compose --profile tracing up`) adds Tempo, and the trace id on a log line
+  becomes a link.
+
 ## Stack
 
 | Area | Choice |
@@ -156,5 +194,6 @@ src/      C# .NET projects: Domain, Application, Infrastructure, Contracts, Api,
 tests/    xUnit test projects (Playwright e2e arrives later)
 web/      Angular app
 infra/    local Traefik and bootstrap config (Terraform arrives later)
+obs/      Prometheus, Alertmanager, Loki, Alloy, Tempo and Grafana config; dashboards and alert rules
 docs/     progress log, decision log, runbooks, incidents
 ```

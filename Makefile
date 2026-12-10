@@ -10,7 +10,7 @@ DOCKER_RUN     := MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/work" -w /wo
 DOTNET_RUN     := $(DOCKER_RUN) -v settledesk-nuget:/root/.nuget/packages -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal $(DOTNET_IMAGE)
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks build test web-install web-build web-test secrets-scan \
+.PHONY: help hooks up-tracing build test web-install web-build web-test secrets-scan \
         build-docker test-docker web-build-docker web-test-docker verify \
         up down reset ps logs coverage
 
@@ -23,11 +23,14 @@ hooks: ## Enable the pre-commit secret scan for this clone
 up: ## Build and start the local stack, wait until every service is healthy
 	docker compose up --build -d --wait
 
+up-tracing: ## Like up, plus Tempo; the API and the workers export traces to it
+	TRACING_OTLP_ENDPOINT=http://tempo:4318/v1/traces docker compose --profile tracing up --build -d --wait
+
 down: ## Stop the local stack, keep the data
-	docker compose down
+	docker compose --profile tracing down
 
 reset: ## Stop the stack, delete its data, start again from scratch
-	docker compose down -v
+	docker compose --profile tracing down -v
 	docker compose up --build -d --wait
 
 ps: ## Show the state and health of every service

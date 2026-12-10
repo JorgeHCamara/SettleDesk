@@ -4,8 +4,11 @@ using Amazon.Lambda.Core;
 using Amazon.Lambda.SQSEvents;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SettleDesk.Application.Observability;
 using SettleDesk.Application.Processing;
 using SettleDesk.Contracts.Messages;
+using SettleDesk.Domain.Processing;
+using SettleDesk.Infrastructure.Telemetry;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 [assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
@@ -23,11 +26,17 @@ public sealed partial class Function(IServiceProvider services)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly ILogger<Function> _logger = services.GetRequiredService<ILogger<Function>>();
+    private readonly IMetrics _metrics = services.GetRequiredService<IMetrics>();
 
-    /// <summary>Used by the Lambda runtime: builds the services once per execution environment.</summary>
+    /// <summary>
+    /// Used by the Lambda runtime: builds the services once per execution environment and
+    /// reports the stage's counters at zero, so the first count is seen as an increase.
+    /// </summary>
     public Function()
         : this(Startup.BuildServices())
     {
+        _metrics.Declare(ProcessingStage.Extract);
+        Flush();
     }
 
     public async Task<SQSBatchResponse> HandleAsync(SQSEvent sqsEvent, ILambdaContext context)
@@ -56,7 +65,23 @@ public sealed partial class Function(IServiceProvider services)
             }
         }
 
+        Flush();
         return new SQSBatchResponse { BatchItemFailures = failures };
+    }
+
+    /// <summary>The process is frozen after the invocation, so the metrics leave now. A failure to send them never fails the batch.</summary>
+    private void Flush()
+    {
+#pragma warning disable CA1031 // Telemetry must not turn a processed batch into a failed one.
+        try
+        {
+            _metrics.Flush();
+        }
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            LogFlushFailed(_logger, exception);
+        }
     }
 
     private async Task ProcessAsync(SQSEvent.SQSMessage record, CancellationToken cancellationToken)
@@ -82,6 +107,7 @@ public sealed partial class Function(IServiceProvider services)
             var objectKey = Uri.UnescapeDataString(encodedKey.Replace('+', ' '));
             var version = storageRecord.S3.Object.VersionId ?? storageRecord.S3.Object.ETag;
 
+            using var activity = WorkerTelemetry.StartMessage("extract");
             await using var scope = services.CreateAsyncScope();
             var handler = scope.ServiceProvider.GetRequiredService<ExtractDocumentHandler>();
             await handler.HandleAsync(new ExtractDocumentCommand(bucket, objectKey, version, receiveCount), cancellationToken);
@@ -109,4 +135,7 @@ public sealed partial class Function(IServiceProvider services)
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Message {MessageId} skipped: {Reason}")]
     private static partial void LogSkipped(ILogger logger, string messageId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telemetry could not be sent")]
+    private static partial void LogFlushFailed(ILogger logger, Exception exception);
 }

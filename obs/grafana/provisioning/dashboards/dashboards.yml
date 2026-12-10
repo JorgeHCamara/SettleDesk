@@ -1,0 +1,14 @@
+# Dashboards are the JSON files in obs/grafana/dashboards. A change made in the Grafana UI
+# is lost at the next start: export the JSON and commit it instead.
+apiVersion: 1
+
+providers:
+  - name: settledesk
+    orgId: 1
+    folder: SettleDesk
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

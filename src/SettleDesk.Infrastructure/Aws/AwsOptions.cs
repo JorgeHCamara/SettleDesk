@@ -21,6 +21,12 @@ public sealed record AwsOptions
 
     public string MatchQueueName { get; init; } = "match-queue";
 
+    public string IngestQueueName { get; init; } = "ingest-queue";
+
+    public string IngestDeadLetterQueueName { get; init; } = "ingest-dlq";
+
+    public string MatchDeadLetterQueueName { get; init; } = "match-dlq";
+
     public string IdempotencyTable { get; init; } = "settledesk-idempotency";
 
     /// <summary>How long a finished unit of work is remembered. Longer than the queues keep a message (4 days by default).</summary>
@@ -49,6 +55,9 @@ public sealed record AwsOptions
             DocumentsBucket = NullIfBlank(configuration["Aws:DocumentsBucket"]) ?? defaults.DocumentsBucket,
             LedgerTable = NullIfBlank(configuration["Aws:LedgerTable"]) ?? defaults.LedgerTable,
             MatchQueueName = NullIfBlank(configuration["Aws:MatchQueueName"]) ?? defaults.MatchQueueName,
+            IngestQueueName = NullIfBlank(configuration["Aws:IngestQueueName"]) ?? defaults.IngestQueueName,
+            IngestDeadLetterQueueName = NullIfBlank(configuration["Aws:IngestDeadLetterQueueName"]) ?? defaults.IngestDeadLetterQueueName,
+            MatchDeadLetterQueueName = NullIfBlank(configuration["Aws:MatchDeadLetterQueueName"]) ?? defaults.MatchDeadLetterQueueName,
             IdempotencyTable = NullIfBlank(configuration["Aws:IdempotencyTable"]) ?? defaults.IdempotencyTable,
             IdempotencyTtl = double.TryParse(
                 configuration["Aws:IdempotencyTtlHours"], System.Globalization.NumberStyles.Float,

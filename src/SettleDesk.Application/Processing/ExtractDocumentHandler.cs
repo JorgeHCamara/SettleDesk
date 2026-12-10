@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SettleDesk.Application.Documents;
 using SettleDesk.Application.Extraction;
+using SettleDesk.Application.Observability;
 using SettleDesk.Contracts.Messages;
 using SettleDesk.Domain.Documents;
 using SettleDesk.Domain.Processing;
@@ -22,6 +24,7 @@ public sealed partial class ExtractDocumentHandler(
     ILedger ledger,
     IIdempotencyStore idempotency,
     IExtractionPublisher publisher,
+    IMetrics metrics,
     PipelineOptions options,
     TimeProvider timeProvider,
     ILogger<ExtractDocumentHandler> logger)
@@ -39,6 +42,8 @@ public sealed partial class ExtractDocumentHandler(
             return;
         }
 
+        using var scope = logger.ForDocument(documentId, submissionId);
+        var started = timeProvider.GetTimestamp();
         string? claimedKey = null;
         try
         {
@@ -50,7 +55,8 @@ public sealed partial class ExtractDocumentHandler(
             switch (await idempotency.TryBeginAsync(key, ProcessingStage.Extract, documentId, cancellationToken))
             {
                 case IdempotencyClaim.AlreadyCompleted:
-                    PipelineMetrics.IdempotencyRejected(ProcessingStage.Extract);
+                    metrics.IdempotencyRejected(ProcessingStage.Extract);
+                    metrics.StageFinished(ProcessingStage.Extract, PipelineMetrics.OutcomeDuplicate, timeProvider.GetElapsedTime(started));
                     LogDuplicate(logger, documentId, command.ReceiveCount);
                     return;
                 case IdempotencyClaim.InProgress:
@@ -85,19 +91,21 @@ public sealed partial class ExtractDocumentHandler(
                 cancellationToken);
 
             await publisher.PublishAsync(
-                new DocumentExtractedMessage(documentId, submissionId, command.Bucket, command.ObjectKey, content.ETag, extractedAt),
+                new DocumentExtractedMessage(
+                    documentId, submissionId, command.Bucket, command.ObjectKey, content.ETag, extractedAt, Activity.Current?.Id),
                 cancellationToken);
 
             await idempotency.CompleteAsync(key, cancellationToken);
+            metrics.StageFinished(ProcessingStage.Extract, PipelineMetrics.OutcomeSucceeded, timeProvider.GetElapsedTime(started));
             LogExtracted(logger, documentId, extracted.DocumentType, extracted.DocumentReference, command.ReceiveCount);
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not WorkInProgressException)
         {
+            metrics.StageFinished(ProcessingStage.Extract, PipelineMetrics.OutcomeFailed, timeProvider.GetElapsedTime(started));
             if (claimedKey is not null)
             {
                 await idempotency.ReleaseAsync(claimedKey, cancellationToken);
             }
-
 
             var isLastDelivery = command.ReceiveCount >= options.MaxReceiveCount;
             await ledger.RecordAttemptAsync(
