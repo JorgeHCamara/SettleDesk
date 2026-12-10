@@ -8,7 +8,7 @@
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
 | 3 | Extraction providers, matching, ledger and idempotency | Merged 2026-12-09 | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
-| 4 | Observability | In progress, PR open | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | PRNUMBER |
+| 4 | Observability | In progress, PR open | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
 | 5 | Production support lab | Not started | | |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
 | 7 | Polish for interviews | Not started. Scope addition: the Canadian canola example, [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | | |
