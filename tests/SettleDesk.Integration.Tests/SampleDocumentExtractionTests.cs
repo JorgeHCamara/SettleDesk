@@ -132,18 +132,6 @@ public sealed class SampleDocumentExtractionTests : IDisposable
     }
 
     [Fact]
-    public void The_Claude_provider_is_refused_until_it_exists()
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Extraction:Provider"] = "Claude" })
-            .Build();
-
-        var register = () => new ServiceCollection().AddDocumentExtraction(configuration);
-
-        register.Should().Throw<NotSupportedException>().WithMessage("*Phase 3*");
-    }
-
-    [Fact]
     public void An_unknown_provider_is_a_configuration_error()
     {
         var configuration = new ConfigurationBuilder()

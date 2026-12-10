@@ -4,6 +4,10 @@
     <nav class="shell__nav" aria-label="Main">
       <a matButton routerLink="/contracts" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Contracts</a>
       <a matButton routerLink="/upload" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Upload</a>
+      <a matButton routerLink="/deliveries" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Deliveries</a>
+      @if (current.role === 'Analyst') {
+        <a matButton routerLink="/settlement" routerLinkActive="shell__link--active" ariaCurrentWhenActive="page">Settlement desk</a>
+      }
     </nav>
     <span class="shell__spacer"></span>
     <span class="shell__user">{{ current.displayName }} · {{ current.role }}</span>

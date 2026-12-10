@@ -36,4 +36,24 @@ describe('App', () => {
     expect(TestBed.inject(AuthService).isAuthenticated()).toBe(true);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Marcus Bell · Analyst');
   });
+
+  it.each([
+    ['Analyst', true],
+    ['Shipper', false],
+  ])('links the settlement desk for the analyst only (%s)', async (role, linked) => {
+    sessionStorage.setItem(
+      'settledesk.session',
+      JSON.stringify({
+        accessToken: 't',
+        expiresAtUtc: new Date(Date.now() + 60_000).toISOString(),
+        user: { id: '1', email: 'someone@settledesk.test', displayName: 'Someone', role },
+      }),
+    );
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+
+    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((link) => link.textContent?.trim());
+    expect(links).toContain('Deliveries');
+    expect(links.includes('Settlement desk')).toBe(linked);
+  });
 });

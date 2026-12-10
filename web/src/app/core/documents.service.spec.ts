@@ -47,8 +47,9 @@ describe('DocumentsService', () => {
   });
 
   it('knows which statuses are settled', () => {
-    const settled: DocumentStatus[] = ['EXTRACTED', 'COMPLETED', 'NEEDS_ATTENTION', 'QUARANTINED'];
-    const working: DocumentStatus[] = ['RECEIVED', 'EXTRACTING', 'MATCHING'];
+    const settled: DocumentStatus[] = ['COMPLETED', 'NEEDS_ATTENTION', 'QUARANTINED'];
+    // EXTRACTED is not final: the match stage follows it.
+    const working: DocumentStatus[] = ['RECEIVED', 'EXTRACTING', 'EXTRACTED', 'MATCHING'];
 
     expect(settled.every(isSettled)).toBe(true);
     expect(working.some(isSettled)).toBe(false);
@@ -88,16 +89,16 @@ describe('DocumentsService', () => {
     http.expectOne('/api/submissions/s1').flush(submissionOf(trackedDocument(), trackedDocument({ documentId: 'b' })));
     vi.advanceTimersByTime(1000);
     http.expectOne('/api/submissions/s1').flush(
-      submissionOf(trackedDocument({ status: 'EXTRACTED' }), trackedDocument({ documentId: 'b', status: 'EXTRACTING' })),
+      submissionOf(trackedDocument({ status: 'COMPLETED' }), trackedDocument({ documentId: 'b', status: 'EXTRACTED' })),
     );
     expect(completed).toBe(false);
 
     vi.advanceTimersByTime(1000);
     http.expectOne('/api/submissions/s1').flush(
-      submissionOf(trackedDocument({ status: 'EXTRACTED' }), trackedDocument({ documentId: 'b', status: 'NEEDS_ATTENTION' })),
+      submissionOf(trackedDocument({ status: 'COMPLETED' }), trackedDocument({ documentId: 'b', status: 'NEEDS_ATTENTION' })),
     );
 
-    expect(seen).toEqual(['RECEIVED,RECEIVED', 'EXTRACTED,EXTRACTING', 'EXTRACTED,NEEDS_ATTENTION']);
+    expect(seen).toEqual(['RECEIVED,RECEIVED', 'COMPLETED,EXTRACTED', 'COMPLETED,NEEDS_ATTENTION']);
     expect(completed).toBe(true);
     vi.advanceTimersByTime(5000);
   });
@@ -108,11 +109,11 @@ describe('DocumentsService', () => {
     service.watchDocument('d1').subscribe({ next: (document) => seen.push(document.status), complete: () => (completed = true) });
 
     vi.advanceTimersByTime(0);
-    http.expectOne('/api/documents/d1').flush(trackedDocument({ status: 'EXTRACTING' }));
-    vi.advanceTimersByTime(1000);
     http.expectOne('/api/documents/d1').flush(trackedDocument({ status: 'EXTRACTED' }));
+    vi.advanceTimersByTime(1000);
+    http.expectOne('/api/documents/d1').flush(trackedDocument({ status: 'COMPLETED' }));
 
-    expect(seen).toEqual(['EXTRACTING', 'EXTRACTED']);
+    expect(seen).toEqual(['EXTRACTED', 'COMPLETED']);
     expect(completed).toBe(true);
     vi.advanceTimersByTime(5000);
   });

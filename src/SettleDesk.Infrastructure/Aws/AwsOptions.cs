@@ -21,6 +21,14 @@ public sealed record AwsOptions
 
     public string MatchQueueName { get; init; } = "match-queue";
 
+    public string IdempotencyTable { get; init; } = "settledesk-idempotency";
+
+    /// <summary>How long a finished unit of work is remembered. Longer than the queues keep a message (4 days by default).</summary>
+    public TimeSpan IdempotencyTtl { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>How long a claim is held while the work runs. Below the queue visibility timeout, so a redelivery after a crash can take over.</summary>
+    public TimeSpan IdempotencyLease { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>
     /// Reads the Aws section. Region and endpoint fall back to AWS_REGION and AWS_ENDPOINT_URL,
     /// which the Lambda runtime and LocalStack set for a function.
@@ -41,6 +49,12 @@ public sealed record AwsOptions
             DocumentsBucket = NullIfBlank(configuration["Aws:DocumentsBucket"]) ?? defaults.DocumentsBucket,
             LedgerTable = NullIfBlank(configuration["Aws:LedgerTable"]) ?? defaults.LedgerTable,
             MatchQueueName = NullIfBlank(configuration["Aws:MatchQueueName"]) ?? defaults.MatchQueueName,
+            IdempotencyTable = NullIfBlank(configuration["Aws:IdempotencyTable"]) ?? defaults.IdempotencyTable,
+            IdempotencyTtl = double.TryParse(
+                configuration["Aws:IdempotencyTtlHours"], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0
+                ? TimeSpan.FromHours(hours)
+                : defaults.IdempotencyTtl,
         };
     }
 

@@ -1,3 +1,5 @@
+using System.Globalization;
+using Anthropic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,8 +7,10 @@ using SettleDesk.Application.Auth;
 using SettleDesk.Application.Documents;
 using SettleDesk.Application.Extraction;
 using SettleDesk.Application.Processing;
+using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
 using SettleDesk.Application.Trade;
+using SettleDesk.Domain.Settlement;
 using SettleDesk.Infrastructure.Aws;
 using SettleDesk.Infrastructure.Extraction;
 using SettleDesk.Infrastructure.Persistence;
@@ -52,6 +56,9 @@ public static class DependencyInjection
         services.AddScoped<IContractReadStore, ContractReadStore>();
         services.AddScoped<IDeliveryReadStore, DeliveryReadStore>();
         services.AddScoped<ISubmissionRepository, SubmissionRepository>();
+        services.AddScoped<ISettlementRepository, SettlementRepository>();
+        services.AddScoped<ISettlementReadStore, SettlementReadStore>();
+        services.AddSingleton(MatchingPolicyFrom(configuration));
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         return services;
     }
@@ -69,6 +76,7 @@ public static class DependencyInjection
         services.AddSingleton(_ => AwsClientFactory.CreateDynamoDb(options));
         services.AddSingleton<IDocumentStore, S3DocumentStore>();
         services.AddSingleton<ILedger, DynamoDbLedger>();
+        services.AddSingleton<IIdempotencyStore, DynamoDbIdempotencyStore>();
         services.AddSingleton<IExtractionPublisher, SqsExtractionPublisher>();
         return services;
     }
@@ -83,15 +91,43 @@ public static class DependencyInjection
                 $"Extraction:Provider '{providerSetting}' is not valid. Use Deterministic or Claude.");
         }
 
+        services.AddSingleton<IPdfTextReader, PdfPigTextReader>();
         if (provider == ExtractionProvider.Claude)
         {
-            // The Claude extractor arrives in Phase 3, behind the same interface.
-            throw new NotSupportedException(
-                "Extraction:Provider 'Claude' is not available yet. It is added in Phase 3. Use Deterministic.");
+            var claude = ClaudeExtractionOptions.FromConfiguration(configuration);
+            services.AddSingleton(claude);
+            services.AddSingleton(_ => new AnthropicClient
+            {
+                // Checked on first use, so a host that is only configured for Claude still starts.
+                ApiKey = claude.ApiKey ?? throw new InvalidOperationException(
+                    "Extraction:Provider is Claude but ANTHROPIC_API_KEY is not set."),
+            });
+            services.AddSingleton<IDocumentExtractor, ClaudeDocumentExtractor>();
+            return services;
         }
 
-        services.AddSingleton<IPdfTextReader, PdfPigTextReader>();
         services.AddSingleton<IDocumentExtractor, DeterministicDocumentExtractor>();
         return services;
+    }
+
+    /// <summary>Matching:TolerancePercent and Matching:DateWindowDays, with the defaults of <see cref="MatchingPolicy"/>.</summary>
+    private static MatchingPolicy MatchingPolicyFrom(IConfiguration configuration)
+    {
+        var defaults = new MatchingPolicy();
+        var tolerance = defaults.TolerancePercent;
+        if (configuration["Matching:TolerancePercent"] is { Length: > 0 } toleranceSetting
+            && (!decimal.TryParse(toleranceSetting, NumberStyles.Number, CultureInfo.InvariantCulture, out tolerance) || tolerance < 0))
+        {
+            throw new InvalidOperationException($"Matching:TolerancePercent '{toleranceSetting}' is not a non-negative number.");
+        }
+
+        var window = defaults.DateWindowDays;
+        if (configuration["Matching:DateWindowDays"] is { Length: > 0 } windowSetting
+            && (!int.TryParse(windowSetting, NumberStyles.None, CultureInfo.InvariantCulture, out window)))
+        {
+            throw new InvalidOperationException($"Matching:DateWindowDays '{windowSetting}' is not a whole number of days.");
+        }
+
+        return new MatchingPolicy { TolerancePercent = tolerance, DateWindowDays = window };
     }
 }

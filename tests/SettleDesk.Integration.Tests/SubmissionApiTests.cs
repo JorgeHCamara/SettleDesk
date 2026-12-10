@@ -111,6 +111,7 @@ public sealed class SubmissionApiTests : IDisposable
             .AddSingleton<ILedger>(_ledger)
             .AddSingleton<IDocumentStore>(_store)
             .AddSingleton<IExtractionPublisher>(_publisher)
+            .AddSingleton<IIdempotencyStore>(new InMemoryIdempotencyStore())
             .BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ExtractDocumentHandler>().HandleAsync(

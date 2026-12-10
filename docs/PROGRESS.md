@@ -6,8 +6,8 @@
 | --- | --- | --- | --- | --- |
 | 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
 | 1 | Local compose skeleton running | Merged 2026-12-09 | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
-| 2 | Upload pipeline with S3, SQS, DLQ and Lambda | In progress, PR open | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
-| 3 | Extraction providers, matching, ledger and idempotency | Not started | | |
+| 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
+| 3 | Extraction providers, matching, ledger and idempotency | In progress, PR open | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
 | 4 | Observability | Not started | | |
 | 5 | Production support lab | Not started | | |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
@@ -172,14 +172,96 @@ throwaway script standing in for the event source mapping. Neither is in the rep
 - "Upload more documents" did not return to the empty form when the page was opened from
   a submission link. Found by a unit test, fixed in the component.
 
+## Phase 3: Extraction providers, matching, ledger and idempotency (2026-12-09)
+
+Authorized by issue [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6).
+
+**Built**
+
+- Domain (`SettleDesk.Domain.Settlement`): `Invoice`, `Discrepancy`, `SettlementLine`,
+  `AuditEntry`, and the pure matching rules `ContractResolver`, `DeliverySelector`,
+  `InvoiceMatcher` with `MatchingPolicy` (tolerance 0.5 percent by default).
+- Application: `MatchDocumentHandler`, `IIdempotencyStore`, the idempotency claim in
+  `ExtractDocumentHandler`, the counter `settledesk_idempotency_rejections_total`, and the
+  desk use cases `RealizeDeliveryHandler`, `ResolveDiscrepancyHandler`,
+  `ReleaseInvoiceHandler`.
+- Infrastructure: `ClaudeDocumentExtractor` on the `Anthropic` SDK with prompt files and
+  the extraction schema, `DynamoDbIdempotencyStore` (conditional put, lease, TTL),
+  `SettlementRepository` and `SettlementReadStore`, SQL Server migration `Settlement`
+  (tables `invoices`, `discrepancies`, `settlement_lines`, `audit_entries`; unique index on
+  invoice reference and issuer).
+- `SettleDesk.Workers.Match`: the match Lambda with partial batch responses.
+- API: `PUT /api/deliveries/{id}/realize` (Shipper), `GET /api/invoices`,
+  `GET /api/settlement/queue`, `POST /api/discrepancies/{id}/resolve`,
+  `POST /api/invoices/{id}/release` (Analyst), `GET /api/audit` (Analyst, Operator).
+- Bootstrap: `match.zip` in the image, `settledesk-match` with its event source mapping on
+  `match-queue`, function environments as JSON files. Compose: `MATCHING_TOLERANCE_PERCENT`,
+  `LAMBDA_DOCKER_NETWORK`, `bootstrap` waits for `db-migrate`.
+- Angular: Deliveries page (the shipper confirms what arrived), Settlement desk (held
+  queue, resolve with a note, release), navigation by role. `EXTRACTED` is no longer a
+  final status.
+
+**Acceptance checks**
+
+As in Phase 2 there is no `LOCALSTACK_AUTH_TOKEN` on this machine. Everything that needs
+AWS APIs ran against the token-free `localstack/localstack:4.4.0` (S3, SQS, DynamoDB),
+with both packaged Lambda zips running in `public.ecr.aws/lambda/dotnet:10` and a
+throwaway script standing in for the two event source mappings.
+
+| Check | Result |
+| --- | --- |
+| `dotnet build` | Passed, 0 warnings, 0 errors |
+| `dotnet test` (LocalStack 4.4.0 through `SETTLEDESK_TEST_AWS_ENDPOINT`) | Passed, 360 of 360, 0 skipped |
+| `ng build` | Passed |
+| `ng test --watch=false` | Passed, 72 of 72 |
+| `sh -n bootstrap.sh`, `docker compose config -q` (dummy values) | Passed |
+| Images `settledesk/api`, `settledesk/web`, `settledesk/bootstrap` | Built; `match.zip` has 87 entries with the match assembly, `Microsoft.Data.SqlClient` and `Anthropic` |
+| `bootstrap.sh` against LocalStack 4.4.0 | Bucket, both queue pairs and three tables created; stopped at `CreateFunction` (no Lambda service in that image) |
+| Happy path, three CTR-1042 documents through the API | All three `RECEIVED`, `EXTRACTED`, `MATCHING`, `COMPLETED`; one invoice, INV-8841 CAD 48,250.00 400 bag, `Matched` |
+| Same match message sent twice more | Both dropped by the match Lambda ("Duplicate delivery ... matching already done"); still one invoice |
+| Realized delivery set to 392 bags (Sofia, API) | Invoice `Held`, `QuantityMismatch` expected 392 bag, actual 400 bag; document `NEEDS_ATTENTION`; invoice in the held queue |
+| Marcus resolves with a note and releases (browser, Settlement desk) | Discrepancy `Resolved` with the note, invoice `Released`, document `COMPLETED`, five audit entries in order |
+| Same SQS message twice creates one invoice and counts a rejection (automated) | `MatchDocumentHandlerTests` (in memory), `SettlementApiTests` (SQL Server), `LocalStackSettlementTests` (match function, SQS, DynamoDB and SQL Server; also an 8-way race on one key) |
+| Tolerance edges (property-style, automated) | `MatchingTests`: 25 seeded cases each side of the tolerance and the exact boundary |
+| Provider swap (automated) | `ClaudeDocumentExtractorTests` with a stubbed HTTP handler: valid answer, invalid answer then corrected, exhausted attempts, 429 retried, 401, missing key |
+| gitleaks | Passed, 11 commits scanned, no leaks found. A scan of the working tree flags only Angular's git-ignored test cache under `web/.angular`. |
+
+**Not verified**
+
+- The pinned LocalStack image, in compose or in tests.
+- Lambda deployment inside LocalStack: `create-function`, `update-function-*`, the two
+  event source mappings, `LAMBDA_DOCKER_NETWORK` and the `dotnet10` runtime there. These
+  lines of `bootstrap.sh` have never run.
+- A full `docker compose up` with `bootstrap` exiting 0.
+- A real Claude call. There is no key on this machine. The manual smoke run is in the
+  README.
+- The Deliveries page in the browser as the shipper (covered by unit tests; the 392 bags
+  were confirmed through the API in the end-to-end run).
+- The value of `settledesk_idempotency_rejections_total` in the running stack. Tests read
+  it through a meter listener; `/metrics` and the worker metrics pipeline arrive in Phase 4.
+- Playwright end-to-end tests are still not written, for the same reason as in Phase 2.
+
+**Decisions made:** ADR-0024 to ADR-0030 in `docs/DECISIONS.md`.
+
+**Problems hit and fixed**
+
+- The SDK sends the key as `Authorization: Bearer`, not `x-api-key`; the test now accepts
+  either.
+- `DynamoDbLedger.CreateAsync` does not take an extraction result, so the LocalStack match
+  test seeds it through an extract attempt.
+- Claiming the idempotency key before the first ledger write means a document whose S3
+  object is missing stays `RECEIVED`; the test says so.
+- Three older web specs treated `EXTRACTED` as final and were updated.
+
 ## Open issues
 
 - **LocalStack with the pinned image is unverified** (see Phase 2, "Not verified"). After
   adding `.env` with `LOCALSTACK_AUTH_TOKEN`, run `make up` and `docker compose ps -a`;
   `bootstrap` should exit 0 after logging the Lambda, the event source mapping and the S3
   notification. Then upload the samples as described in the README.
-- A redelivered S3 event extracts the document again. The idempotency key is stored but
-  not enforced until Phase 3 (ADR-0019).
+- The match Lambda has never been deployed by `bootstrap.sh` in LocalStack (see Phase 3,
+  "Not verified"). If it cannot reach `sqlserver`, check `LAMBDA_DOCKER_NETWORK`.
+- The Claude extractor has only run against a stubbed HTTP handler.
 - An upload that fails at S3 leaves a `RECEIVED` document behind (ADR-0018).
 - **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or
   `^24.15.0`, Terraform (Phase 6), gitleaks and GNU Make (optional). Everything so far

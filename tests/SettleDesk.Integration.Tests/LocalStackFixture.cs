@@ -12,7 +12,7 @@ namespace SettleDesk.Integration.Tests;
 /// <summary>
 /// One LocalStack for the test run, with the same resources the local bootstrap creates:
 /// the documents bucket, ingest-queue and match-queue with their dead-letter queues
-/// (maxReceiveCount 3), the ledger table and the S3 notification on incoming/.
+/// (maxReceiveCount 3), the ledger and idempotency tables and the S3 notification on incoming/.
 ///
 /// LocalStack needs LOCALSTACK_AUTH_TOKEN (free Hobby plan). Without it these tests are
 /// skipped, not passed. SETTLEDESK_TEST_AWS_ENDPOINT points the tests at a LocalStack that
@@ -40,6 +40,8 @@ public sealed class LocalStackFixture : IAsyncLifetime
 
     public string LedgerTable => $"settledesk-ledger-{_suffix}";
 
+    public string IdempotencyTable => $"settledesk-idempotency-{_suffix}";
+
     public string MatchQueueName => $"match-queue-{_suffix}";
 
     public string IngestQueueUrl { get; private set; } = string.Empty;
@@ -47,6 +49,8 @@ public sealed class LocalStackFixture : IAsyncLifetime
     public string IngestDlqUrl { get; private set; } = string.Empty;
 
     public string MatchQueueUrl { get; private set; } = string.Empty;
+
+    public string MatchDlqUrl { get; private set; } = string.Empty;
 
     public IAmazonS3 S3 { get; private set; } = null!;
 
@@ -99,7 +103,7 @@ public sealed class LocalStackFixture : IAsyncLifetime
     private async Task CreateResourcesAsync()
     {
         (IngestQueueUrl, IngestDlqUrl, var ingestArn) = await CreateQueueWithDlqAsync($"ingest-queue-{_suffix}", $"ingest-dlq-{_suffix}");
-        (MatchQueueUrl, _, _) = await CreateQueueWithDlqAsync(MatchQueueName, $"match-dlq-{_suffix}");
+        (MatchQueueUrl, MatchDlqUrl, _) = await CreateQueueWithDlqAsync(MatchQueueName, $"match-dlq-{_suffix}");
 
         await DynamoDb.CreateTableAsync(new CreateTableRequest
         {
@@ -107,6 +111,19 @@ public sealed class LocalStackFixture : IAsyncLifetime
             BillingMode = BillingMode.PAY_PER_REQUEST,
             AttributeDefinitions = [new AttributeDefinition("documentId", ScalarAttributeType.S)],
             KeySchema = [new KeySchemaElement("documentId", KeyType.HASH)],
+        });
+
+        await DynamoDb.CreateTableAsync(new CreateTableRequest
+        {
+            TableName = IdempotencyTable,
+            BillingMode = BillingMode.PAY_PER_REQUEST,
+            AttributeDefinitions = [new AttributeDefinition("idempotencyKey", ScalarAttributeType.S)],
+            KeySchema = [new KeySchemaElement("idempotencyKey", KeyType.HASH)],
+        });
+        await DynamoDb.UpdateTimeToLiveAsync(new UpdateTimeToLiveRequest
+        {
+            TableName = IdempotencyTable,
+            TimeToLiveSpecification = new TimeToLiveSpecification { AttributeName = "expiresAt", Enabled = true },
         });
 
         await S3.PutBucketAsync(new PutBucketRequest { BucketName = Bucket, BucketRegionName = Region });

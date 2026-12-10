@@ -28,16 +28,31 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await InitializeDatabaseAsync();
     }
 
-    public async Task InitializeDatabaseAsync()
+    public Task InitializeDatabaseAsync() => InitializeDatabaseAsync(ConnectionString);
+
+    /// <summary>
+    /// A second database on the same server, migrated and seeded. For tests that change the
+    /// seeded rows (realizing a delivery) and must not disturb the other test classes.
+    /// </summary>
+    public async Task<string> CreateDatabaseAsync(string name)
     {
-        await using var db = CreateContext();
+        var connectionString = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = name }.ConnectionString;
+        await InitializeDatabaseAsync(connectionString);
+        return connectionString;
+    }
+
+    public SettleDeskDbContext CreateContext() => CreateContext(ConnectionString);
+
+    public static SettleDeskDbContext CreateContext(string connectionString) =>
+        new(new DbContextOptionsBuilder<SettleDeskDbContext>().UseSqlServer(connectionString).Options);
+
+    private static async Task InitializeDatabaseAsync(string connectionString)
+    {
+        await using var db = CreateContext(connectionString);
         var initializer = new DatabaseInitializer(db, new Pbkdf2PasswordHasher(), NullLogger<DatabaseInitializer>.Instance);
         await initializer.MigrateAsync(CancellationToken.None);
         await initializer.SeedAsync(SeedPassword, CancellationToken.None);
     }
-
-    public SettleDeskDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<SettleDeskDbContext>().UseSqlServer(ConnectionString).Options);
 
     public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 }

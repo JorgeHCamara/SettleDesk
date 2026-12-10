@@ -49,6 +49,14 @@ Added on 2026-12-09 for Phase 2:
 | Testcontainers.LocalStack | 4.17.0 | nuget.org |
 | Lambda base image used for the ad hoc run (not in the repo) | `public.ecr.aws/lambda/dotnet:10` | Amazon ECR Public gallery |
 
+Added on 2026-12-09 for Phase 3:
+
+| Item | Verified value | Source |
+| --- | --- | --- |
+| Anthropic C# SDK (`Anthropic`) | 13.19.0 | nuget.org (restored and compiled against) |
+| Anthropic API version sent by that SDK | `anthropic-version: 2026-10-21`, `POST /v1/messages`, key as `Authorization: Bearer` | Observed in the stubbed HTTP handler of `ClaudeDocumentExtractorTests` |
+| Claude Haiku model id | `claude-haiku-5-5`, unchanged | Anthropic docs, models overview |
+
 Not yet verified (deferred to the phase that first uses them): the observability images
 (Phase 4) and the Terraform and provider versions (Phase 6).
 
@@ -399,3 +407,116 @@ a settled status. No WebSocket or server-sent events.
 **Consequences.** One small request per open page every two seconds while work is in
 flight, nothing once it settles. Good enough for a desk tool, and it works unchanged
 behind CloudFront and a Lambda Function URL, which do not hold connections open.
+
+## ADR-0024: The Claude extractor uses the official C# SDK and structured outputs
+
+**Context.** `Extraction:Provider=Claude` has to return the same `ExtractedDocument` as
+the deterministic extractor, with schema validation and retries, and must never be called
+for real in tests or CI.
+
+**Decision.** `ClaudeDocumentExtractor` (Infrastructure) calls the Messages API through
+the official `Anthropic` package, 13.19.0. The PDF text comes from the same
+`PdfPigTextReader` the deterministic extractor uses, so the model receives text, not the
+file. The request asks for a JSON object that follows `ExtractionSchema` (structured
+output, effort low). The answer is parsed and passed through the same
+`ExtractedDocumentValidator`. When it does not parse or does not validate, the extractor
+sends one follow-up turn with the validation errors, up to `Extraction:Claude:MaxAttempts`
+(3). The model id comes from `ANTHROPIC_MODEL` (default `claude-haiku-5-5`), the key from
+`ANTHROPIC_API_KEY`. The three prompts are files under `Extraction/Prompts`, embedded in
+the assembly. Transport retries (429, 5xx) are the SDK's own. The client is built lazily,
+so a missing key fails the first extraction with a clear message, not the start of the
+process.
+
+**Consequences.** Tests give the SDK an `HttpClient` with a stub handler and assert on the
+request and on canned responses; no test reaches the network. Nothing outside
+Infrastructure knows which provider runs. A real call has not been made: there is no key
+on this machine. The README documents the manual smoke run.
+
+## ADR-0025: Idempotency by claim, lease and completion
+
+**Context.** S3 notifications and SQS deliver at least once. Phase 2 stored the
+idempotency key (ADR-0019) without enforcing it.
+
+**Decision.** `IIdempotencyStore` has three calls. `TryBegin` does a conditional put on
+`settledesk-idempotency` for the key SHA-256(bucket + key + ETag + stage). The put succeeds
+when the item does not exist or when it is `IN_PROGRESS` with an expired lease (60 s). An
+existing `COMPLETED` item means a duplicate: the handler adds one to
+`settledesk_idempotency_rejections_total` (tag `stage`), logs, and returns success so the
+message is deleted. An existing `IN_PROGRESS` item with a live lease means another
+delivery is working on it: the handler throws `WorkInProgressException`, the function
+reports that message as a batch item failure, and nothing is written to the ledger.
+`Complete` marks the item `COMPLETED` when the stage is done; `Release` deletes the claim
+when the stage fails, so the retry can run. Items expire through the `expiresAt` TTL
+attribute after 7 days (`Aws:IdempotencyTtlHours`).
+
+The claim is taken before the first ledger write of the stage. Both the extract and the
+match stage use it.
+
+**Consequences.** A redelivered message does not extract or match twice. A worker that
+dies mid-stage blocks retries for at most the lease. A document whose object is missing
+stays `RECEIVED` with a failed attempt, because the claim comes before the `EXTRACTING`
+write.
+
+## ADR-0026: The unique index on invoice reference and issuer is the last guard
+
+**Decision.** `invoices` has a unique index on (`Reference`, `IssuerKey`). `IssuerKey` is
+the counterparty id when the issuer is known, otherwise `name:<NORMALIZED NAME>`. The
+match stage writes the invoice, its discrepancies, the settlement line and the audit
+entry in one transaction. A unique violation (SQL Server errors 2601 and 2627) is not an
+error: the repository reports "already exists", the handler counts an idempotency
+rejection and completes the document.
+
+**Consequences.** Even if the idempotency table loses an item (TTL, a wiped LocalStack),
+the same invoice from the same counterparty cannot be written twice. The same reference
+from two different issuers is allowed.
+
+## ADR-0027: Matching rules
+
+**Decision.** The rules are pure functions in `SettleDesk.Domain.Settlement`
+(`ContractResolver`, `DeliverySelector`, `InvoiceMatcher`), configured by `MatchingPolicy`
+(`Matching:TolerancePercent`, default 0.5; `Matching:DateWindowDays`, default 120).
+
+- The contract is found by the reference on the invoice. Without one, by seller name,
+  commodity and a date within the window, and only when exactly one contract fits. No
+  contract gives a `MissingContract` discrepancy.
+- The invoiced quantity is compared with the realized quantity of the delivery. While the
+  delivery is still `Pending` it is compared with the planned quantity, and the result is
+  provisional.
+- The invoiced amount is compared with invoiced quantity times the contract unit price.
+- A difference within the tolerance, boundary included, matches. Anything above gives a
+  `QuantityMismatch` or `AmountMismatch` discrepancy.
+- No discrepancy: the invoice is `Matched` and the document `COMPLETED`. Any discrepancy:
+  the invoice is `Held` and the document `NEEDS_ATTENTION`.
+- Bills of lading and packing lists complete the match stage without creating anything.
+
+When the shipper realizes a delivery, every invoice on it that is not released is
+evaluated again in the same transaction. That is how the 392 of 400 bags example turns a
+`Matched` invoice into a `Held` one with a `QuantityMismatch`.
+
+**Consequences.** An analyst can release only when every discrepancy is resolved, and
+resolving needs a note. Releasing sets the document back to `COMPLETED`. Every one of
+these steps writes an audit entry with the actor.
+
+## ADR-0028: The match Lambda reaches SQL Server over the compose network
+
+**Decision.** `bootstrap.sh` deploys `settledesk-match` the same way as the extract
+function (shared `ensure_function` and `ensure_mapping`), with a 30 s timeout and a
+`match-queue` visibility timeout of 185 s. Function environments are written as JSON files
+because a connection string holds commas and semicolons; the files are deleted and never
+logged. LocalStack gets `LAMBDA_DOCKER_NETWORK=settledesk_default` so Lambda containers
+can resolve `sqlserver`. `bootstrap` now waits for `db-migrate`.
+
+**Consequences.** The database password and, when set, the Claude key are in the local
+function configuration. That is acceptable for LocalStack only; in AWS (Phase 6) they come
+from IAM authentication and Secrets Manager or SSM.
+
+## ADR-0029: `EXTRACTED` is no longer a final status in the UI
+
+**Decision.** The pages keep polling until a document is `COMPLETED`, `NEEDS_ATTENTION`
+or `QUARANTINED`. `EXTRACTED` shows as work in progress, because matching follows.
+
+## ADR-0030: One database per settlement API test
+
+**Decision.** `SettlementApiTests` create a fresh database for each test
+(`SqlServerFixture.CreateDatabaseAsync`) on the shared SQL Server container, because the
+tests realize the same seeded delivery and write the same invoice.

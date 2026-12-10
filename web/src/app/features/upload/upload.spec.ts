@@ -145,7 +145,7 @@ describe('Upload', () => {
     expect(element.textContent).toContain('dropped.pdf');
   });
 
-  it('uploads, then shows Received and later Extracted with the invoice fields', async () => {
+  it('uploads, then shows Received and later Completed with the invoice fields', async () => {
     await create();
     await pick(pdf('commercial-invoice-INV-8841.pdf'));
 
@@ -163,10 +163,10 @@ describe('Upload', () => {
     expect(element.querySelector('app-status-chip')!.textContent).toContain('Extracting');
 
     await settle(1000);
-    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'EXTRACTED', extraction: invoiceFields })));
+    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'COMPLETED', extraction: invoiceFields })));
     await settle();
 
-    expect(element.querySelector('app-status-chip')!.textContent).toContain('Extracted');
+    expect(element.querySelector('app-status-chip')!.textContent).toContain('Completed');
     expect(element.querySelector('.upload__summary')!.textContent).toMatch(/INV-8841\s+· CAD 48,250\.00\s+· 400 bags/);
     expect(element.textContent).toContain('Every document has been processed.');
     expect(element.querySelector('a[href="/documents/d0c5e7a1-0000-4000-8000-000000000001"]')).not.toBeNull();
@@ -236,7 +236,7 @@ describe('Upload', () => {
 
     button('Try again').click();
     await settle();
-    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'EXTRACTED', extraction: invoiceFields })));
+    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'COMPLETED', extraction: invoiceFields })));
     await settle();
 
     expect(element.textContent).toContain('INV-8841');
@@ -244,7 +244,7 @@ describe('Upload', () => {
 
   it('goes back to an empty form for another upload', async () => {
     await create('Broker', '5b3f1c2e-0000-4000-8000-000000000001');
-    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'EXTRACTED', extraction: invoiceFields })));
+    http.expectOne(SUBMISSION_URL).flush(submissionOf(trackedDocument({ status: 'COMPLETED', extraction: invoiceFields })));
     await settle();
 
     button('Upload more documents').click();

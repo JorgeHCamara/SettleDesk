@@ -44,9 +44,9 @@ All five share the demo password `SettleDesk-Demo-2026!` (override it with
 ### Upload documents
 
 Sign in as Priya (Broker) or Liam (Forwarder), open **Upload** and add the three files in
-`samples/documents` for contract CTR-1042. Each document shows **Received**, then
-**Extracted** with its fields (INV-8841, CAD 48,250.00, 400 bags). The page updates on its
-own; **Review** opens the extracted fields and the processing attempts.
+`samples/documents` for contract CTR-1042. Each document shows **Received**, **Extracted** with its fields
+(INV-8841, CAD 48,250.00, 400 bags) and then **Completed**. The page updates on its own;
+**Review** opens the extracted fields and the processing attempts.
 
 `samples/documents/corrupt-invoice.pdf` cannot be read. After three attempts (a little
 over two minutes) it shows **Needs attention** and its message sits in `ingest-dlq`. That
@@ -55,7 +55,45 @@ is the starting point of incident INC-017.
 What happens behind the page: the API stores each file in S3 under `incoming/` and writes
 a `RECEIVED` item to the DynamoDB ledger. S3 notifies `ingest-queue`, the extract Lambda
 reads the PDF through `IDocumentExtractor`, writes `EXTRACTED` with the fields, and
-publishes to `match-queue`. `make samples` regenerates the PDFs.
+publishes to `match-queue`. The match Lambda finds the contract and the delivery, writes
+the invoice in one transaction and sets the document to `COMPLETED`. `make samples`
+regenerates the PDFs.
+
+### Settle the invoice
+
+1. After the upload, INV-8841 is **Matched** against CTR-1042 (400 bags planned).
+2. Sign in as Sofia (Shipper), open **Deliveries** and confirm 392 bags for CTR-1042.
+   The invoice becomes **Held** with a **Quantity mismatch** (expected 392, invoiced 400).
+3. Sign in as Marcus (Analyst) and open **Settlement desk**. Write a resolution note,
+   choose **Resolve**, then **Release INV-8841**.
+
+Every step is in the audit trail (`GET /api/audit`, Analyst or Operator). The rules are in
+ADR-0027: quantities and amounts match within `MATCHING_TOLERANCE_PERCENT` (0.5 percent
+by default).
+
+A message delivered twice does not create a second invoice. Each stage claims an
+idempotency key in DynamoDB before it works; a duplicate is dropped and counted in
+`settledesk_idempotency_rejections_total` (ADR-0025, ADR-0026).
+
+### Extraction with Claude (optional)
+
+The default extractor is deterministic and offline. To read the documents with Claude
+Haiku instead, set these in `.env` and start the stack again:
+
+```sh
+EXTRACTION_PROVIDER=Claude
+ANTHROPIC_API_KEY=<your key>
+```
+
+```sh
+docker compose up --build
+```
+
+Then upload `samples/documents/commercial-invoice-INV-8841.pdf` as Priya. The document
+should reach **Completed** with the same fields as before. This is a manual smoke check:
+it makes real, billed API calls, and no test or CI job does it. `ANTHROPIC_MODEL` picks
+the model (`claude-haiku-5-5` by default). Nothing else changes between the two providers
+(ADR-0024).
 
 `docker compose down -v` deletes the data, and the next `up` migrates and seeds again.
 The API is at <http://localhost/api> and its OpenAPI document at
@@ -108,7 +146,8 @@ otherwise (ADR-0022).
 ## Configuration
 
 `.env` is git-ignored. `.env.example` documents the variables. Only
-`LOCALSTACK_AUTH_TOKEN` must be filled in; `ANTHROPIC_API_KEY` is optional.
+`LOCALSTACK_AUTH_TOKEN` must be filled in; `ANTHROPIC_API_KEY` is optional and only read
+when `EXTRACTION_PROVIDER=Claude`.
 
 ## Repository layout
 

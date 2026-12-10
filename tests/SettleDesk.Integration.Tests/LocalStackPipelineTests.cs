@@ -45,6 +45,7 @@ public sealed class LocalStackPipelineTests(LocalStackFixture localStack) : IAsy
                 ["Aws:Region"] = LocalStackFixture.Region,
                 ["Aws:DocumentsBucket"] = localStack.Bucket,
                 ["Aws:LedgerTable"] = localStack.LedgerTable,
+                ["Aws:IdempotencyTable"] = localStack.IdempotencyTable,
                 ["Aws:MatchQueueName"] = localStack.MatchQueueName,
                 ["Extraction:Provider"] = "Deterministic",
                 ["Pipeline:MaxReceiveCount"] = LocalStackFixture.MaxReceiveCount.ToString(CultureInfo.InvariantCulture),

@@ -3,6 +3,7 @@ using SettleDesk.Domain.Contracts;
 using SettleDesk.Domain.Counterparties;
 using SettleDesk.Domain.Deliveries;
 using SettleDesk.Domain.Documents;
+using SettleDesk.Domain.Settlement;
 using SettleDesk.Domain.Users;
 
 namespace SettleDesk.Infrastructure.Persistence;
@@ -20,6 +21,14 @@ public sealed class SettleDeskDbContext(DbContextOptions<SettleDeskDbContext> op
     public DbSet<Submission> Submissions => Set<Submission>();
 
     public DbSet<Document> Documents => Set<Document>();
+
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+
+    public DbSet<Discrepancy> Discrepancies => Set<Discrepancy>();
+
+    public DbSet<SettlementLine> SettlementLines => Set<SettlementLine>();
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

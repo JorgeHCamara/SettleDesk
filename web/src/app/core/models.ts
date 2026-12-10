@@ -97,3 +97,59 @@ export interface ProblemDetails {
   status?: number;
   errors?: Record<string, string[]>;
 }
+
+export interface Delivery {
+  id: string;
+  contractId: string;
+  contractReference: string;
+  plannedQuantity: number;
+  realizedQuantity: number | null;
+  unit: string;
+  status: 'Pending' | 'Realized';
+  originPort: string;
+  destinationPort: string;
+  plannedArrival: string;
+  realizedOn: string | null;
+}
+
+export type DiscrepancyType = 'QuantityMismatch' | 'AmountMismatch' | 'MissingContract';
+
+export interface Discrepancy {
+  id: string;
+  type: DiscrepancyType;
+  expected: string;
+  actual: string;
+  detail: string;
+  status: 'Open' | 'Resolved';
+  raisedAt: string;
+  resolutionNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+}
+
+export type InvoiceStatus = 'Draft' | 'Matched' | 'Held' | 'Released';
+
+export interface Invoice {
+  id: string;
+  reference: string;
+  issuerName: string;
+  contractId: string | null;
+  contractReference: string | null;
+  deliveryId: string | null;
+  documentId: string;
+  amount: number;
+  currency: string;
+  quantity: number;
+  quantityUnit: string;
+  status: InvoiceStatus;
+  createdAt: string;
+  releasedBy: string | null;
+  releasedAt: string | null;
+  discrepancies: Discrepancy[];
+}
+
+/** The analyst's desk: invoices held by a discrepancy, and matched invoices waiting for release. */
+export interface SettlementQueue {
+  held: Invoice[];
+  proposed: Invoice[];
+}
