@@ -1,0 +1,64 @@
+<section class="contracts" aria-labelledby="contracts-heading">
+  <h1 id="contracts-heading">Contracts</h1>
+
+  @switch (state()) {
+    @case ('loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading contracts" />
+    }
+    @case ('error') {
+      <div class="contracts__message" role="alert">
+        <p>Contracts could not be loaded.</p>
+        <button matButton="outlined" type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (contracts().length === 0) {
+        <p class="contracts__message">No contracts yet.</p>
+      } @else {
+        <div class="contracts__scroll">
+          <table mat-table [dataSource]="contracts()">
+            <ng-container matColumnDef="reference">
+              <th mat-header-cell *matHeaderCellDef scope="col">Reference</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.reference }}</td>
+            </ng-container>
+            <ng-container matColumnDef="commodity">
+              <th mat-header-cell *matHeaderCellDef scope="col">Commodity</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.commodity }}</td>
+            </ng-container>
+            <ng-container matColumnDef="quantity">
+              <th mat-header-cell *matHeaderCellDef scope="col" class="numeric">Quantity</th>
+              <td mat-cell *matCellDef="let contract" class="numeric">
+                {{ contract.quantity | number: '1.0-4' }} {{ contract.unit }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="totalValue">
+              <th mat-header-cell *matHeaderCellDef scope="col" class="numeric">Value</th>
+              <td mat-cell *matCellDef="let contract" class="numeric">
+                {{ contract.totalValue | currency: contract.currency : 'code' : '1.2-2' }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="incoterm">
+              <th mat-header-cell *matHeaderCellDef scope="col">Incoterm</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.incoterm }}</td>
+            </ng-container>
+            <ng-container matColumnDef="seller">
+              <th mat-header-cell *matHeaderCellDef scope="col">Seller</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.seller }}</td>
+            </ng-container>
+            <ng-container matColumnDef="buyer">
+              <th mat-header-cell *matHeaderCellDef scope="col">Buyer</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.buyer }}</td>
+            </ng-container>
+            <ng-container matColumnDef="contractDate">
+              <th mat-header-cell *matHeaderCellDef scope="col">Date</th>
+              <td mat-cell *matCellDef="let contract">{{ contract.contractDate | date: 'yyyy-MM-dd' }}</td>
+            </ng-container>
+
+            <tr mat-header-row *matHeaderRowDef="columns"></tr>
+            <tr mat-row *matRowDef="let row; columns: columns"></tr>
+          </table>
+        </div>
+      }
+    }
+  }
+</section>

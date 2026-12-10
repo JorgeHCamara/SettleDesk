@@ -81,7 +81,9 @@ on Microsoft.Testing.Platform (`global.json` opts in), FluentAssertions 7 and NS
 
 ```sh
 dotnet build              # whole solution (SettleDesk.slnx), warnings are errors
-dotnet test               # all test projects
+dotnet test               # all test projects (integration tests need Docker)
+dotnet ef migrations add <Name> --project src/SettleDesk.Infrastructure --startup-project src/SettleDesk.Api --output-dir Persistence/Migrations/SqlServer
+docker compose up --build # the local stack, needs .env
 cd web && npm ci && npx ng build
 cd web && npx ng test --watch=false
 make secrets-scan         # gitleaks over the full history

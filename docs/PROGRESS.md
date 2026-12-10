@@ -4,8 +4,8 @@
 
 | Phase | Scope | Status | Issue | PR |
 | --- | --- | --- | --- | --- |
-| 0 | Foundations | PR open, awaiting review | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
-| 1 | Local compose skeleton running | Not started | | |
+| 0 | Foundations | Merged 2026-12-09 | none (first phase) | [#1](https://github.com/JorgeHCamara/SettleDesk/pull/1) |
+| 1 | Local compose skeleton running | PR open, awaiting review | [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2) | [#3](https://github.com/JorgeHCamara/SettleDesk/pull/3) |
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Not started | | |
 | 3 | Extraction providers, matching, ledger and idempotency | Not started | | |
 | 4 | Observability | Not started | | |
@@ -53,18 +53,66 @@ Node (22.22.2) is one patch below what Angular 22.3 requires.
 - `dotnet test` failed through VSTest on the .NET 10 SDK. `global.json` opts in to
   Microsoft.Testing.Platform (ADR-0003).
 
+## Phase 1: Local compose skeleton running (2026-12-09)
+
+Authorized by issue [#2](https://github.com/JorgeHCamara/SettleDesk/issues/2).
+
+**Built**
+
+- Domain: `Counterparty`, `Contract`, `Delivery`, `User` with their rules.
+- Application: login use case, validators, read-store interfaces.
+- Infrastructure: EF Core `SettleDeskDbContext`, SQL Server migration `InitialSchema`,
+  seed data (CTR-1042 to CTR-1044, four deliveries, five counterparties, one user per
+  role), PBKDF2 password hashing.
+- API: `POST /api/auth/login`, `GET /api/auth/verify`, `GET /api/contracts`,
+  `GET /api/deliveries`, `/health/live`, `/health/ready` (also under `/api/health`),
+  OpenAPI at `/api/openapi/v1.json`, RFC 7807 errors, Serilog JSON logs, `--migrate` mode.
+- Web: Angular Material, login page, contracts list, auth service, interceptor and guard.
+- `docker-compose.yml`: traefik, web, api, db-migrate, sqlserver, localstack, bootstrap,
+  each with a healthcheck and `depends_on` conditions.
+- Makefile targets `up`, `down`, `reset`, `ps`, `logs`, `coverage`.
+
+**Acceptance checks**
+
+| Check | Result |
+| --- | --- |
+| `docker compose up --build` reaches all-healthy | Passed for traefik, web, api, db-migrate, sqlserver. **Not run for localstack and bootstrap**: no LocalStack auth token on this machine. |
+| `curl http://localhost/api/health/ready` | 200 |
+| Seeded Analyst logs in and sees CTR-1042 in the browser | Passed (Marcus Bell, CAD 48,250.00) |
+| `docker compose down -v` then `up` from scratch | Passed in 20 seconds with cached images, same five services |
+| Testcontainers test proves migrations and seed on SQL Server | Passed (`MigrationAndSeedTests`, `ApiTests`) |
+| `dotnet test` | 75 of 75 |
+| `ng test --watch=false` | 17 of 17 |
+| Line coverage from unit tests | Domain 80.5 percent, Application 88.1 percent |
+
+**Decisions made:** ADR-0009 to ADR-0015 in `docs/DECISIONS.md`.
+
+**Review fix on PR #3**
+
+- Jorge narrowed the env deny rule in `.claude/settings.json` (commit `b4cf747`,
+  ADR-0015), which made `.env.example` editable.
+- `.env.example` now lists `SEED_USER_PASSWORD` and `JWT_SIGNING_KEY`, so it covers every
+  variable `docker-compose.yml` reads.
+
+**Reviewer notes from issue #2**
+
+- `web/tsconfig.json` now sets `"strict": true` and `"strictTemplates": true` explicitly.
+- The README tells anyone cloning the repo to run `make hooks`.
+- Aurora DSQL limitations are recorded in ADR-0009.
+
 ## Open issues
 
-- **Local tooling missing on Jorge's machine:** .NET 10 SDK (8.0.425 and 9.0.318 are
-  installed), Node `^22.22.3` or `^24.15.0` (22.22.2 is installed), Terraform (needed in
-  Phase 6), gitleaks and GNU Make (both optional, Docker covers them). Everything in
-  Phase 0 works through Docker without them.
-- Code coverage tooling for Microsoft.Testing.Platform is not wired yet. It is added in
-  Phase 1 with the first real code.
-- The secret scan runs as an opt-in pre-commit hook. The CI scan arrives with `ci.yml` in
-  Phase 6.
-- Aurora DSQL limitations must be researched and recorded before the schema design in
-  Phase 1.
+- **LocalStack is unverified.** `localstack` and `bootstrap` have not been started because
+  there is no `LOCALSTACK_AUTH_TOKEN` on this machine. After adding `.env`, run `make up`
+  and `docker compose ps -a`; `bootstrap` should exit 0 after creating the
+  `settledesk-documents` bucket.
+- **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or
+  `^24.15.0`, Terraform (Phase 6), gitleaks and GNU Make (optional). Everything so far
+  runs through Docker.
+- Playwright end-to-end tests are not written yet. The login flow was checked by hand in
+  a browser and is covered by API integration tests and Angular unit tests.
+- The Postgres provider and its migration set arrive in Phase 6 (ADR-0010).
+- The secret scan is an opt-in pre-commit hook until `ci.yml` in Phase 6.
 
 ## How to resume
 
@@ -73,7 +121,8 @@ git checkout main && git pull
 gh issue list --repo JorgeHCamara/SettleDesk --state open --json number,title,author,updatedAt
 gh pr list --repo JorgeHCamara/SettleDesk --state open
 make hooks      # once per clone
-make verify     # Phase 0 acceptance checks in containers
+make verify     # build, test and secret scan in containers
+make up         # local stack (needs .env)
 ```
 
 Watch state lives in `.claude/watch-state.json` (git-ignored). If it is missing, rebuild it

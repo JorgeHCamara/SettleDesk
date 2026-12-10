@@ -1,0 +1,47 @@
+# Traefik routing for the local stack. One origin for the browser:
+#   /api/*  -> the C# .NET API
+#   /*      -> the Angular app (nginx)
+http:
+  routers:
+    api-admin:
+      # JWT-check example: operator admin routes are verified at the edge before
+      # they reach the API. The API still authorizes every request itself.
+      rule: "PathPrefix(`/api/admin`)"
+      entryPoints: [web]
+      priority: 200
+      middlewares: [api-rate-limit, require-jwt]
+      service: api
+    api:
+      rule: "PathPrefix(`/api`)"
+      entryPoints: [web]
+      priority: 100
+      middlewares: [api-rate-limit]
+      service: api
+    web:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [web]
+      priority: 1
+      service: web
+
+  middlewares:
+    api-rate-limit:
+      rateLimit:
+        average: 50
+        burst: 100
+        period: 1s
+    require-jwt:
+      forwardAuth:
+        address: "http://api:8080/api/auth/verify"
+        authResponseHeaders:
+          - X-User-Id
+          - X-User-Role
+
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: "http://api:8080"
+    web:
+      loadBalancer:
+        servers:
+          - url: "http://web:8080"

@@ -1,0 +1,26 @@
+.login {
+  display: grid;
+  min-height: 100vh;
+  padding: 1rem;
+  place-items: center;
+}
+
+.login__card {
+  max-width: 24rem;
+  width: 100%;
+}
+
+.login__title {
+  font: var(--mat-sys-headline-small);
+  margin: 0.5rem 0 1rem;
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.login__error {
+  color: var(--mat-sys-error);
+  margin: 0 0 0.5rem;
+}
