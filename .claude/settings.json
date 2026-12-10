@@ -32,7 +32,10 @@
       "Bash(gh pr merge:*)",
       "Bash(gh repo delete:*)",
       "Read(./.env)",
-      "Read(./.env.*)"
+      "Read(./.env.local)",
+      "Read(./.env.*.local)",
+      "Read(./.env.development)",
+      "Read(./.env.production)"
     ]
   }
 }
