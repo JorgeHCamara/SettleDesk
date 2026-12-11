@@ -57,9 +57,10 @@ AWS Lambda, SQS, S3, DynamoDB, SQL Server, Aurora DSQL, Terraform, Grafana)
   GitHub Actions workflow with OIDC and no stored AWS keys. [`scripts/check-plan.sh`,
   `docs/cost.md`]
 - Held the project to engineering discipline throughout: warnings as errors, architecture
-  tests that enforce the dependency direction, {TESTS} automated tests ({DOTNET} C# .NET,
-  {WEB} Angular, a Playwright end-to-end flow), a secret scan on every commit, pinned
-  image tags, and {ADRS} architecture decision records. [`docs/DECISIONS.md`]
+  tests that enforce the dependency direction, more than 640 automated tests (504 C# .NET,
+  141 Angular, a Playwright end-to-end flow), 77 percent line coverage of `src/` with the
+  domain at 99 percent, a secret scan on every commit, pinned image tags, and 63
+  architecture decision records. [`docs/PROGRESS.md` Phase 7, `docs/DECISIONS.md`]
 
 ## How to talk about it
 

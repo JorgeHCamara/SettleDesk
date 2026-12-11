@@ -137,8 +137,8 @@ with its fields (INV-8841, CAD 288,000.00, 400 tonnes) and then **Completed**. T
 updates on its own; **Review** opens the extracted fields and the processing attempts.
 
 `samples/documents/corrupt-invoice.pdf` cannot be read. After three attempts (a little
-over two minutes) it shows **Needs attention** and its message sits in `ingest-dlq`. That
-is the starting point of incident INC-017.
+over two minutes) it shows **Needs attention**, and about a minute later its message sits
+in `ingest-dlq`. That is the starting point of incident INC-017.
 
 What happens behind the page: the API stores each file in S3 under `incoming/` and writes
 a `RECEIVED` item to the DynamoDB ledger. S3 notifies `ingest-queue`, the extract Lambda

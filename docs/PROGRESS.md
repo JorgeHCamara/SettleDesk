@@ -611,6 +611,128 @@ while idle** apart from storage and the items `docs/cost.md` lists.
 - Docker Desktop stopped several times under load on this machine; runs it killed were
   repeated and only complete runs are reported.
 
+## Phase 7: Polish for interviews (2026-12-10)
+
+Authorized by issue [#16](https://github.com/JorgeHCamara/SettleDesk/issues/16), which also
+brings in the scope of issue [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10).
+The AWS deploy is still not approved: no `terraform apply`, no OIDC bootstrap and no
+`deploy.yml` run happened in this phase.
+
+**Plan**
+
+1. Switch the running example to Canadian canola (#10): names, units and amounts
+   everywhere, then grade and dockage on the contract and the delivery, a
+   `QualityAdjustment` discrepancy with a price adjustment per tonne, both migration sets,
+   the web pages, the sample documents and the tests.
+2. README (architecture diagram, why these choices, tradeoffs, badges, screenshots),
+   `docs/demo-script.md`, `docs/resume-bullets.md`.
+3. Final review for secrets, dead code, flaky tests and unpinned images.
+4. Acceptance: time a fresh clone to a green desk, run the full suite with coverage, and
+   rehearse the demo script end to end.
+
+**Built**
+
+- The example (ADR-0062). CTR-1042 is 400 tonnes of No. 1 Canada canola at CAD 720.00 per
+  tonne (CAD 288,000.00), CPT Vancouver, by rail from Moose Jaw. Seller Wascana Plains
+  Grain Co-operative, buyer Harbour and Grain Terminals Ltd., broker Northshore Grain
+  Brokerage, carrier Bluewater Rail Logistics. Priya, Sofia, Marcus, Ana and Liam keep
+  their sign-ins.
+- Grade and dockage: `Contract.Grade` and `DockageAllowancePercent` (1.0 for CTR-1042),
+  `Delivery.RealizedGrade` and `RealizedDockagePercent`, reported by the shipper on
+  `PUT /api/deliveries/{id}/realize` and on the **Deliveries** page.
+- `DiscrepancyType.QualityAdjustment` with `Discrepancy.PriceAdjustmentPerUnit`. Dockage
+  above the allowance reduces the price by that share: 2.5 percent against 1.0 at
+  CAD 720.00 is CAD -10.80 per tonne, CAD -4,320.00 on INV-8841. The invoice is `Held`
+  until the analyst resolves and releases it. The quantity mismatch (392 of 400 tonnes) is
+  kept as the second scenario.
+- SQL Server migration `QualityTerms`, Postgres script `0003_quality_terms.sql`.
+- Web: grade and dockage fields and a quality column on **Deliveries**, quality terms on
+  **Contracts**, the quality adjustment with its price adjustment on the **Settlement desk**.
+- Sample documents regenerated (rail bill of lading, invoice with grade and dockage
+  allowance, packing list for bulk hopper cars); the corrupt PDF is byte for byte the same.
+- The Playwright flow now runs the dockage scenario and, with `SETTLEDESK_SCREENSHOTS=1`,
+  writes the four screenshots in `docs/screenshots` (`make screenshots-docker`).
+- README rewritten: badges, screenshots, a Mermaid architecture diagram, "Why these
+  choices", "Tradeoffs, honestly". `docs/demo-script.md` (90 seconds of talking time in two
+  takes) and `docs/resume-bullets.md`. `make coverage-docker`.
+- `CLAUDE.md`, RB-002 and INC-017 name the new example.
+
+**Acceptance checks**
+
+All run on 2026-12-11 UTC (the evening of 2026-12-10 local time) in pinned containers.
+
+| Check | Result |
+| --- | --- |
+| Fresh clone to a green desk in under 15 minutes | **14 min 19 s.** `git clone` of this branch into an empty folder: 5 s. `docker compose build --no-cache`: 451 s. `docker compose up -d` returned at 836 s. Every service healthy, `db-migrate` and `bootstrap` exited 0, sign-in answered 200 and all 7 alert rules were inactive at 854 s. See "Not verified" for what differs from the README. |
+| `dotnet build` | 0 warnings, 0 errors (warnings are errors). |
+| `dotnet test --coverage --coverage-output-format cobertura` | **504 passed, 0 failed, 0 skipped** in 8 min 39 s (Domain, Application and Integration tests; SQL Server and PostgreSQL through Testcontainers, LocalStack 4.4.0 for S3, SQS and DynamoDB). |
+| Coverage report | Three Cobertura files in `TestResults/`. Line coverage per test project: Domain tests 89.5 %, Application tests 75.3 %, Integration tests 80.5 % (these include test code and migrations). Merged over the three and counting only `src/` without migrations: **77.0 % of lines** (4,895 of 6,356). Domain 99.6 %, Contracts 99.2 %, Application 88.8 %, Infrastructure 82.6 %, Workers.Reconcile 79.5 %, Workers.Extract 76.4 %, Api 68.4 %, Workers.Match 51.8 %. `FailureInjector` and `OpsExporter` are at 0 %: no unit test loads them, they are exercised only by the running stack. There is no coverage threshold. |
+| `ng build`, `ng test --watch=false` | Build passed. 141 tests in 15 files passed. A first run under load lost three files to "Failed to start forks worker ... Timeout waiting for worker to respond"; alone it passed. |
+| Seeded canola contract settles on the happy path; dockage scenario gives a `QualityAdjustment` with the correct price adjustment and a `Held` invoice the analyst resolves and releases (#10) | `SettlementApiTests.Dockage_of_2_5_percent_holds_the_invoice_with_a_quality_adjustment_that_the_analyst_resolves_and_releases` (API, SQL Server, real extract and match handlers), `DeskHandlersTests.Dockage_above_the_allowance_...`, `QualityAdjustmentTests` (20 cases), all in the run above. |
+| Playwright against the fresh stack | 3 passed (1.3 min): upload, 400 tonnes with 2.5 percent dockage, quality adjustment of CAD -10.80 per tonne resolved, INV-8841 released; the operator pages; the dashboard screenshot. |
+| The demo script end to end | Ran on the same stack, see below. |
+| Final review | `gitleaks git` over the history and the staged scan on each commit: no leaks. No image without a pinned tag, no `latest`, no action without a version, no skipped or focused test, no `Thread.Sleep` or fixed delay in tests, no TODO left in `src`, `web/src`, `scripts` or `infra`. |
+
+The demo rehearsal, times in UTC:
+
+| Time | Step |
+| --- | --- |
+| 03:06:28 | Green: all services healthy, 7 alert rules inactive, queues empty. |
+| 03:07 | Three documents uploaded by the Playwright flow; all `COMPLETED`, INV-8841 matched, held for dockage, resolved and released. |
+| 03:08 | Trace of the invoice document `01a26311-bdfd-7b6e-b62a-06fa28f7675c`: the Loki query `{service=~".+"} \| documentId="..."` returned lines from `api`, `worker-extract` and `worker-match`. |
+| 03:08:44 | `scripts/lab-poison.sh`: corrupt PDF `01a26313-166e-7fce-8e88-9218b6721f9d`. |
+| 03:08:49, 03:12:02, 03:15:18 | Extraction failed on delivery 1, 2 and 3 of 3. |
+| 03:11:40 | `lambda-error-rate-high` firing. |
+| about 03:18:20 | The message is in `ingest-dlq`, last error `DocumentUnreadableException: The file is not a readable PDF.` |
+| 03:18:40, 03:23:45 | `ingest-dlq-not-empty` pending, then firing. |
+| about 03:24:40 | Operator console as Ana: **Redrive ingest-dlq**, typed `REDRIVE`, **Redrive now**. "Redrive run c2128f8d-a7bc-4418-ab58-055553afa1e7: 1 message(s) moved out of ingest-dlq." |
+| 03:34:16 | The document failed three more times and is back in `ingest-dlq`. |
+| about 03:34:45 | **Quarantine** with a reason, **Quarantine now**: "Document ... quarantined. File moved to quarantine/...". All four queues at 0. |
+| 03:35:45 | `ingest-dlq-not-empty` back to Normal. |
+| 03:40:58 | `lambda-error-rate-high` back to Normal: all 7 rules inactive. |
+
+Each delivery was 3 min 15 s after the last one because this run set the extract function
+timeout to 30 s (visibility timeout 185 s). With the committed 10 s (65 s) the same steps
+take a third of the time; `docs/demo-script.md` gives the times for the defaults and says so.
+
+**Not verified**
+
+- The fresh clone did not follow the README to the letter: this machine has no LocalStack
+  token, so there was no `.env` and the stack ran with a local override (LocalStack 4.4.0,
+  `LAMBDA_RUNTIME=dotnet8` mapped to the .NET 10 image, extract timeout 30 s; ADR-0061).
+  Base images were already on the machine, so the 14 min 19 s exclude pulling them; the
+  application images were built with `--no-cache`. On a faster machine or with a warm
+  build cache it is much less; on a first-ever pull over a slow link it can be more.
+- The pinned LocalStack image `2026.11.2`, still.
+- The demo was rehearsed step by step by me (Playwright, scripts and the console in a
+  browser), not spoken against a stopwatch. The 90 seconds are my estimate of the talking
+  time. The wall clock with the default timeouts was not measured; it is derived from the
+  65 s visibility timeout and the alert's 5 minutes.
+- The dockage scenario in the browser by hand: it ran through Playwright only.
+- The `Claude` extractor against the new documents: stubbed HTTP only, as before.
+- The badges and the Mermaid diagram as GitHub renders them: checked after the PR is open.
+- Everything that needs an AWS account (Phase 6, "Not verified"). Nothing was applied.
+- `make` targets, including the two new ones: no GNU Make here; the commands behind them
+  were run directly, except `coverage-docker` whose command ran with `--no-build` after a
+  separate build.
+
+**Decisions made:** ADR-0062 and ADR-0063 in `docs/DECISIONS.md`.
+
+**Problems hit and fixed**
+
+- The rename from the coffee example was scripted. It turned one C# identifier into
+  `Moose Jaw` (a build error) and left five test expectations with coffee numbers or names
+  (the 0.5 percent amount bounds, two issuer keys, one unit); the first full run showed
+  499 of 504 passing and all five were stale expectations.
+- A first draft of the README said Aurora DSQL has no foreign keys and no sequences.
+  ADR-0009 records that it has both; what is true is that our DSQL schema is written
+  without foreign keys (ADR-0050, ADR-0051). The README now says that.
+- The demo script first said a poison message is dead-lettered after two and a half
+  minutes. The rehearsal showed the real sequence (three deliveries, one visibility timeout
+  after each), and that `lambda-error-rate-high` fires too. Both are in the script now.
+- After a redrive the row leaves the console until the message returns, so **Quarantine**
+  cannot follow at once. The script says how to handle that live.
+
 ## Open issues
 
 - **LocalStack with the pinned image is unverified** (see Phase 2, "Not verified"). After
@@ -646,6 +768,13 @@ while idle** apart from storage and the items `docs/cost.md` lists.
 - Without a LocalStack token the whole stack can now run on LocalStack 4.4.0 with
   `LAMBDA_RUNTIME=dotnet8` and an image mapping (ADR-0061); the pinned image is still
   unverified.
+- `FailureInjector` and `OpsExporter` have no unit tests (Phase 7 coverage report); the
+  running stack is their only check.
+- `lambda-error-rate-high` fires on a single poison document when nothing else is being
+  processed (Phase 7 rehearsal). That is by design of a rate over few deliveries; a minimum
+  number of deliveries in the rule would stop it, and would also delay it on a quiet desk.
+- The Angular unit tests can lose test files to a worker start timeout when the machine is
+  busy with something else; rerun them alone.
 
 ## How to resume
 

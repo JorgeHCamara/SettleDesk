@@ -4,10 +4,10 @@ A script for showing SettleDesk in an interview or a recording. The left column 
 do, the right column is what to say. All data is invented.
 
 **The 90 seconds are the talking time.** The wall clock is longer, because two things in
-the demo take real time by design: a poison message is delivered three times before it is
-dead-lettered (about two and a half minutes), and the alert waits five minutes before it
-fires. So the demo has two takes with a pause between them. In a recording, cut the pause.
-Live, fill it with the dockage scenario at the end of this page.
+the demo take real time by design: a poison message is delivered three times, 65 seconds
+apart, before it is dead-lettered (a little over three minutes), and the alert waits five
+minutes before it fires. So the demo has two takes with a pause between them. In a
+recording, cut the pause. Live, fill it with the dockage scenario at the end of this page.
 
 ## Before you start
 
@@ -40,9 +40,12 @@ The password of every demo user is `SettleDesk-Demo-2026!`.
 | 0:36 | Grafana, **Pipeline warnings and errors**, **All logs for this document**; or Explore with `{service=~".+"} \| documentId="<id>"`. | "The same id is on every log line of the API and both workers, so one query shows its whole path." |
 | 0:44 | Terminal: `make lab-poison`. | "Now I break it on purpose: a corrupt PDF. The extract function will fail it three times, and SQS will move it to the dead-letter queue." |
 
-**Pause, about 8 minutes.** `make lab-status` shows the message reach `ingest-dlq` after
-about two and a half minutes. Five minutes later `ingest-dlq-not-empty` fires in Grafana
-(Alerting, folder SettleDesk) and in Alertmanager at <http://localhost:9093>.
+**Pause, about 9 minutes.** `make lab-status` shows the message reach `ingest-dlq` a
+little over three minutes after the upload (three deliveries, one visibility timeout of
+65 s after each). Five minutes later `ingest-dlq-not-empty` fires in Grafana (Alerting,
+folder SettleDesk). `lambda-error-rate-high` fires as well, and earlier: for a few minutes
+the only deliveries of the extract stage are the three failures. That is correct, and
+RB-001 sends you to the same place.
 
 ## Take 2: the alert, the runbook, the redrive (40 seconds)
 
@@ -51,12 +54,17 @@ about two and a half minutes. Five minutes later `ingest-dlq-not-empty` fires in
 | 0:50 | Grafana, Alerting: `ingest-dlq-not-empty` is **Firing**. Follow its runbook link to `docs/runbooks/RB-002-ingest-dlq-not-empty.md`. | "Five minutes with a message in the dead-letter queue and the alert fires. Every alert links to its runbook." |
 | 0:58 | Runbook, **Classification**. Then Ana's tab, **Operator console**: the row in `ingest-dlq` with its last error, `DocumentUnreadableException`. | "The runbook says: read the last error first. The same error on everything means the system failed and a redrive will work. An error that names the document means the document is bad." |
 | 1:06 | Choose **Redrive ingest-dlq**, type `REDRIVE`, choose **Redrive now**. Point at the run id. | "A redrive sends the messages back through the same pipeline. It asks for a typed confirmation and carries an idempotency key, so a double click cannot run it twice, and each stage claims its own key, so no invoice can be created twice." |
-| 1:16 | On the document's row choose **Quarantine** and give the reason "Corrupt PDF, ask the broker for a readable copy". | "This document is really corrupt, so it comes back after three more attempts. That is the classification doing its work. The fix for a bad document is quarantine: the file is set aside and kept, and the queue is clean." |
+| 1:16 | On the document's row choose **Quarantine**, give the reason "Corrupt PDF, ask the broker for a readable copy" and choose **Quarantine now**. | "This document is really corrupt, so it comes back after three more attempts. That is the classification doing its work. The fix for a bad document is quarantine: the file is set aside and kept, and the queue is clean." |
 | 1:24 | `make lab-status`: every queue at 0. Grafana: the alert returns to Normal at the next evaluation. | "Green again. What I wanted to show is not the happy path. It is that the failure was visible, had a procedure, and the procedure was safe to repeat." |
 
-If the redriven message has not returned to the dead-letter queue yet when you reach 1:16,
-its row is not on the console. Either wait for it (two and a half minutes) or quarantine
-it first and explain the redrive on the confirmation dialog without sending it.
+After a redrive the row leaves the console until the message has failed three more times
+and returned (a little over three minutes), and **Quarantine** is on that row. So in a
+live demo either pause again between 1:06 and 1:16, or open the redrive confirmation,
+explain it, choose **Cancel**, and quarantine straight away.
+
+The times above are for the committed defaults (extract function timeout 10 s, visibility
+timeout 65 s). The rehearsal recorded in [PROGRESS.md](PROGRESS.md) ran with a 30 s
+function timeout, which makes each wait three times as long.
 
 ## For the pause: the dockage scenario (about 60 seconds)
 
