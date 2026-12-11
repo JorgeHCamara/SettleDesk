@@ -10,7 +10,7 @@
 | 3 | Extraction providers, matching, ledger and idempotency | Merged 2026-12-09 | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
 | 4 | Observability | Merged 2026-12-10 | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
 | 5 | Production support lab | Merged 2026-12-10 | [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12) | [#13](https://github.com/JorgeHCamara/SettleDesk/pull/13) |
-| 6 | Nightly reconciliation, AWS IaC and CI/CD | In progress. No `terraform apply` and no `deploy.yml` run until Jorge approves | [#14](https://github.com/JorgeHCamara/SettleDesk/issues/14) | |
+| 6 | Nightly reconciliation, AWS IaC and CI/CD | In progress. No `terraform apply` and no `deploy.yml` run until Jorge approves | [#14](https://github.com/JorgeHCamara/SettleDesk/issues/14) | [#15](https://github.com/JorgeHCamara/SettleDesk/pull/15) |
 | 7 | Polish for interviews | Not started. Scope addition: the Canadian canola example, [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | | |
 
 A phase starts only when an issue authored by JorgeHCamara says to proceed and the previous
@@ -559,7 +559,7 @@ repository. Everything ran in the pinned containers; this machine has no local S
 | gitleaks (full history, and the staged files) | "20 commits scanned ... no leaks found"; staged: "no leaks found" |
 | `docker compose --env-file .env.example config -q` with placeholder values for the two required variables | Exit 0 |
 | `sh -n` on every script | Passed |
-| `ci.yml` on the PR | See the PR checks; recorded in the PR body |
+| `ci.yml` on PR #15 (run 48696379420) | Passed, 5 of 5 jobs: C# .NET build and tests, web build and tests, Lambda packages, Terraform fmt, validate and offline plan, secret scan with compose config and scripts |
 
 The plan creates: 1 budget, 1 CloudFront distribution with 1 function and 2 origin access
 controls, 6 log groups, 9 alarms, 1 DSQL cluster, 3 DynamoDB tables, 7 roles with 7
