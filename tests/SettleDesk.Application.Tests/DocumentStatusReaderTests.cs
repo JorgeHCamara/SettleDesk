@@ -40,7 +40,7 @@ public class DocumentStatusReaderTests
                 DocumentId = Invoice.Id,
                 SubmissionId = _submission.Id,
                 NewStatus = LedgerStatus.Extracted,
-                ExtractionResultJson = """{"documentType":"CommercialInvoice","documentReference":"INV-8841","currency":"CAD","totalAmount":48250.00,"quantity":400,"quantityUnit":"bag","documentDate":"2026-10-22","parties":{"seller":"Santos Coffee Exporters Ltda"}}""",
+                ExtractionResultJson = """{"documentType":"CommercialInvoice","documentReference":"INV-8841","currency":"CAD","totalAmount":288000.00,"quantity":400,"quantityUnit":"tonne","documentDate":"2026-10-22","parties":{"seller":"Wascana Plains Grain Co-operative"}}""",
                 Attempt = new LedgerAttempt(Now.AddSeconds(4), ProcessingStage.Extract, AttemptOutcome.Succeeded, 1),
             },
             TestContext.Current.CancellationToken);
@@ -54,9 +54,9 @@ public class DocumentStatusReaderTests
         dto.Attempts.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new { Stage = "Extract", Outcome = "Succeeded", ReceiveCount = 1, Error = (string?)null });
         dto.Extraction!.DocumentReference.Should().Be("INV-8841");
-        dto.Extraction.TotalAmount.Should().Be(48_250.00m);
+        dto.Extraction.TotalAmount.Should().Be(288_000.00m);
         dto.Extraction.DocumentDate.Should().Be(new DateOnly(2026, 10, 22));
-        dto.Extraction.Parties.Seller.Should().Be("Santos Coffee Exporters Ltda");
+        dto.Extraction.Parties.Seller.Should().Be("Wascana Plains Grain Co-operative");
     }
 
     [Fact]

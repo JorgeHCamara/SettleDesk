@@ -10,6 +10,7 @@ public sealed class Contract
     public const int UnitMaxLength = 16;
     public const int CurrencyLength = 3;
     public const int IncotermMaxLength = 3;
+    public const int GradeMaxLength = 50;
 
     private Contract()
     {
@@ -31,7 +32,9 @@ public sealed class Contract
         string incoterm,
         Guid sellerId,
         Guid buyerId,
-        DateOnly contractDate)
+        DateOnly contractDate,
+        string? grade = null,
+        decimal? dockageAllowancePercent = null)
     {
         Id = Guard.NotEmpty(id, nameof(Id));
         Reference = Guard.NotBlank(reference, nameof(Reference), ReferenceMaxLength).ToUpperInvariant();
@@ -54,6 +57,13 @@ public sealed class Contract
         }
 
         ContractDate = contractDate;
+        Grade = string.IsNullOrWhiteSpace(grade) ? null : Guard.NotBlank(grade, nameof(Grade), GradeMaxLength);
+        if (dockageAllowancePercent is < 0 or > 100)
+        {
+            throw new DomainException("Dockage allowance must be between 0 and 100 percent.");
+        }
+
+        DockageAllowancePercent = dockageAllowancePercent;
     }
 
     public Guid Id { get; private set; }
@@ -78,6 +88,15 @@ public sealed class Contract
     public Guid BuyerId { get; private set; }
 
     public DateOnly ContractDate { get; private set; }
+
+    /// <summary>The grade the contract is priced for, for example "No. 1 Canada". Null when the contract names none.</summary>
+    public string? Grade { get; private set; }
+
+    /// <summary>
+    /// Dockage (foreign material removed by cleaning) the price already covers, in percent of
+    /// the delivered weight. Null when the contract has no quality terms.
+    /// </summary>
+    public decimal? DockageAllowancePercent { get; private set; }
 
     /// <summary>Contract value at the agreed quantity, rounded to cents.</summary>
     public decimal TotalValue => Math.Round(Quantity * UnitPrice, 2, MidpointRounding.ToEven);

@@ -9,9 +9,9 @@ Rules:
 - `documentReference` is the document's own number (for example an invoice number), not
   the contract number. `contractReference` is the purchase contract it refers to.
 - Numbers are plain JSON numbers: no thousands separators, no currency symbols, no units.
-  "CAD 48,250.00" is `48250.00` with `currency` `"CAD"`. "24,280.00 kg" is `24280.00`.
+  "CAD 288,000.00" is `288000.00` with `currency` `"CAD"`. "526,000.00 kg" is `526000.00`.
 - `quantity` is the count of packages or units shipped or billed, and `quantityUnit` is the
-  singular unit in lower case ("400 bags" is `400` and `"bag"`). Weights go in
+  singular unit in lower case ("400 tonnes" is `400` and `"tonne"`). Weights go in
   `grossWeightKg` and `netWeightKg`, in kilograms.
 - `currency` is the three-letter ISO 4217 code in upper case.
 - `documentDate` is the date the document was issued (invoice date, shipped-on-board date,

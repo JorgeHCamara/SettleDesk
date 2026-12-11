@@ -14,6 +14,7 @@ type State = 'loading' | 'ready' | 'forbidden' | 'error';
 
 const TYPE_LABELS: Record<DiscrepancyType, string> = {
   QuantityMismatch: 'Quantity mismatch',
+  QualityAdjustment: 'Quality adjustment',
   AmountMismatch: 'Amount mismatch',
   MissingContract: 'Missing contract',
 };

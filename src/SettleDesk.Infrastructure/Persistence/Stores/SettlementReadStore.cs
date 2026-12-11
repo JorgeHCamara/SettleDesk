@@ -63,7 +63,7 @@ internal sealed class SettlementReadStore(SettleDeskDbContext db) : ISettlementR
                 i.ReleasedAt,
                 [.. i.Discrepancies.OrderBy(d => d.RaisedAt).ThenBy(d => d.Type).Select(d => new DiscrepancyDto(
                     d.Id, d.Type.ToString(), d.Expected, d.Actual, d.Detail, d.Status.ToString(), d.RaisedAt,
-                    d.ResolutionNote, d.ResolvedBy, d.ResolvedAt))]))
+                    d.ResolutionNote, d.ResolvedBy, d.ResolvedAt, d.PriceAdjustmentPerUnit))]))
             .ToList();
     }
 }

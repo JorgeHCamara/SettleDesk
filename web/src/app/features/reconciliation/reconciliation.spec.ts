@@ -49,7 +49,7 @@ const detail: ReconciliationReportDetail = {
   ...withLeftovers,
   leftovers: [
     { kind: 'StuckDocument', entityType: 'Document', entityId: 'doc-17', reference: 'doc-17', detail: 'NEEDS_ATTENTION since 09:00. INC-017.' },
-    { kind: 'HeldInvoice', entityType: 'Invoice', entityId: 'inv-1', reference: 'INV-8841', detail: 'Held by a quantity mismatch: 392 of 400 bags.' },
+    { kind: 'HeldInvoice', entityType: 'Invoice', entityId: 'inv-1', reference: 'INV-8841', detail: 'Held by a quantity mismatch: 392 of 400 tonnes.' },
     { kind: 'DeliveryOverdue', entityType: 'Delivery', entityId: 'del-2', reference: 'CTR-1043', detail: 'Planned arrival was 2026-12-01.' },
     { kind: 'HeldInvoice', entityType: 'Invoice', entityId: 'inv-2', reference: 'INV-8850', detail: 'Held by an amount mismatch.' },
   ],
@@ -156,7 +156,7 @@ describe('Reconciliation', () => {
       Array.from(row.querySelectorAll('th, td')).map((cell) => cell.textContent!.trim()),
     );
     expect(rows).toEqual([
-      ['Invoice on hold', 'INV-8841', 'Held by a quantity mismatch: 392 of 400 bags.', 'Analyst'],
+      ['Invoice on hold', 'INV-8841', 'Held by a quantity mismatch: 392 of 400 tonnes.', 'Analyst'],
       ['Invoice on hold', 'INV-8850', 'Held by an amount mismatch.', 'Analyst'],
       ['Delivery overdue', 'CTR-1043', 'Planned arrival was 2026-12-01.', 'Shipper'],
       ['Document stuck in the pipeline', 'doc-17', 'NEEDS_ATTENTION since 09:00. INC-017.', 'Operator'],

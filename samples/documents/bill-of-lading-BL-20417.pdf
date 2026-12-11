@@ -15,23 +15,23 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
 endobj
 6 0 obj
-<< /Length 1030 >>
+<< /Length 1059 >>
 stream
 BT /F2 16 Tf 72 742 Td (BILL OF LADING) Tj ET
 BT /F1 11 Tf 72 704 Td (Document No: BL-20417) Tj ET
 BT /F1 11 Tf 72 684 Td (Contract Ref: CTR-1042) Tj ET
-BT /F1 11 Tf 72 664 Td (Shipper: Santos Coffee Exporters Ltda) Tj ET
-BT /F1 11 Tf 72 644 Td (Consignee: Harbour and Grain Co.) Tj ET
-BT /F1 11 Tf 72 624 Td (Notify Party: Northshore Brokerage) Tj ET
-BT /F1 11 Tf 72 604 Td (Carrier: Bluewater Forwarding) Tj ET
-BT /F1 11 Tf 72 584 Td (Vessel: MV Atlantic Meridian, voyage 118N) Tj ET
-BT /F1 11 Tf 72 564 Td (Port of Loading: Santos) Tj ET
-BT /F1 11 Tf 72 544 Td (Port of Discharge: Halifax) Tj ET
+BT /F1 11 Tf 72 664 Td (Shipper: Wascana Plains Grain Co-operative) Tj ET
+BT /F1 11 Tf 72 644 Td (Consignee: Harbour and Grain Terminals Ltd.) Tj ET
+BT /F1 11 Tf 72 624 Td (Notify Party: Northshore Grain Brokerage) Tj ET
+BT /F1 11 Tf 72 604 Td (Carrier: Bluewater Rail Logistics) Tj ET
+BT /F1 11 Tf 72 584 Td (Train: QPR 418 West, 4 covered hopper cars) Tj ET
+BT /F1 11 Tf 72 564 Td (Port of Loading: Moose Jaw) Tj ET
+BT /F1 11 Tf 72 544 Td (Port of Discharge: Vancouver) Tj ET
 BT /F1 11 Tf 72 524 Td (Shipped on Board: 2026-10-21) Tj ET
-BT /F1 11 Tf 72 504 Td (Description of Goods: Green coffee, Santos NY 2/3) Tj ET
-BT /F1 11 Tf 72 484 Td (Quantity: 400 bags) Tj ET
-BT /F1 11 Tf 72 464 Td (Gross Weight: 24,280.00 kg) Tj ET
-BT /F1 11 Tf 72 444 Td (Net Weight: 24,000.00 kg) Tj ET
+BT /F1 11 Tf 72 504 Td (Description of Goods: Canola, No. 1 Canada) Tj ET
+BT /F1 11 Tf 72 484 Td (Quantity: 400 tonnes) Tj ET
+BT /F1 11 Tf 72 464 Td (Gross Weight: 526,000.00 kg) Tj ET
+BT /F1 11 Tf 72 444 Td (Net Weight: 400,000.00 kg) Tj ET
 BT /F1 11 Tf 72 424 Td (Freight: Prepaid) Tj ET
 BT /F1 8 Tf 72 60 Td (SettleDesk sample document. All data is invented.) Tj ET
 endstream
@@ -48,5 +48,5 @@ xref
 trailer
 << /Size 7 /Root 1 0 R >>
 startxref
-1532
+1561
 %%EOF

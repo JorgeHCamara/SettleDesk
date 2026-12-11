@@ -20,7 +20,7 @@ public sealed record ExtractedDocument
 
     public decimal? Quantity { get; init; }
 
-    /// <summary>Singular unit, for example "bag".</summary>
+    /// <summary>Singular unit, for example "tonne".</summary>
     public string? QuantityUnit { get; init; }
 
     public decimal? GrossWeightKg { get; init; }

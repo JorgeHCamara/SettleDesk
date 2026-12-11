@@ -54,10 +54,10 @@ public class UserAndCounterpartyTests
     [Fact]
     public void Counterparty_country_is_upper_cased()
     {
-        var counterparty = new Counterparty(Guid.NewGuid(), "Northshore Brokerage", CounterpartyType.Broker, "ca");
+        var counterparty = new Counterparty(Guid.NewGuid(), "Northshore Grain Brokerage", CounterpartyType.Broker, "ca");
 
         counterparty.Country.Should().Be("CA");
-        counterparty.Name.Should().Be("Northshore Brokerage");
+        counterparty.Name.Should().Be("Northshore Grain Brokerage");
     }
 
     [Theory]
@@ -65,7 +65,7 @@ public class UserAndCounterpartyTests
     [InlineData("CAN")]
     public void Counterparty_country_must_be_two_letters(string country)
     {
-        var act = () => new Counterparty(Guid.NewGuid(), "Northshore Brokerage", CounterpartyType.Broker, country);
+        var act = () => new Counterparty(Guid.NewGuid(), "Northshore Grain Brokerage", CounterpartyType.Broker, country);
 
         act.Should().Throw<DomainException>();
     }
@@ -73,7 +73,7 @@ public class UserAndCounterpartyTests
     [Fact]
     public void Counterparty_type_must_be_defined()
     {
-        var act = () => new Counterparty(Guid.NewGuid(), "Northshore Brokerage", (CounterpartyType)0, "CA");
+        var act = () => new Counterparty(Guid.NewGuid(), "Northshore Grain Brokerage", (CounterpartyType)0, "CA");
 
         act.Should().Throw<DomainException>();
     }

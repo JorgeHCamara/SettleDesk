@@ -25,6 +25,7 @@ public sealed class Discrepancy
         Expected = Guard.NotBlank(finding.Expected, nameof(Expected), ValueMaxLength);
         Actual = Guard.NotBlank(finding.Actual, nameof(Actual), ValueMaxLength);
         Detail = Guard.NotBlank(finding.Detail, nameof(Detail), DetailMaxLength);
+        PriceAdjustmentPerUnit = finding.PriceAdjustmentPerUnit;
         Status = DiscrepancyStatus.Open;
         RaisedAt = raisedAt;
     }
@@ -42,6 +43,12 @@ public sealed class Discrepancy
     public string Actual { get; private set; }
 
     public string Detail { get; private set; }
+
+    /// <summary>
+    /// For a quality adjustment: the change to the contract price per unit, in the contract
+    /// currency. Negative is a reduction. Null when no amount follows from the contract.
+    /// </summary>
+    public decimal? PriceAdjustmentPerUnit { get; private set; }
 
     public DiscrepancyStatus Status { get; private set; }
 

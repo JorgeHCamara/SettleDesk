@@ -8,26 +8,26 @@ namespace SettleDesk.Application.Tests;
 public class DeterministicDocumentExtractorTests
 {
     [Fact]
-    public void The_commercial_invoice_yields_INV_8841_for_CAD_48250_and_400_bags()
+    public void The_commercial_invoice_yields_INV_8841_for_CAD_288000_and_400_bags()
     {
         var invoice = DeterministicDocumentExtractor.Parse(SampleText.CommercialInvoice);
 
         invoice.DocumentType.Should().Be("CommercialInvoice");
         invoice.DocumentReference.Should().Be("INV-8841");
         invoice.ContractReference.Should().Be("CTR-1042");
-        invoice.Parties.Seller.Should().Be("Santos Coffee Exporters Ltda");
-        invoice.Parties.Buyer.Should().Be("Harbour and Grain Co.");
-        invoice.Parties.Broker.Should().Be("Northshore Brokerage");
+        invoice.Parties.Seller.Should().Be("Wascana Plains Grain Co-operative");
+        invoice.Parties.Buyer.Should().Be("Harbour and Grain Terminals Ltd.");
+        invoice.Parties.Broker.Should().Be("Northshore Grain Brokerage");
         invoice.Parties.Carrier.Should().BeNull();
-        invoice.Commodity.Should().Be("Green coffee, Santos NY 2/3");
+        invoice.Commodity.Should().Be("Canola, No. 1 Canada");
         invoice.Quantity.Should().Be(400m);
-        invoice.QuantityUnit.Should().Be("bag");
+        invoice.QuantityUnit.Should().Be("tonne");
         invoice.Currency.Should().Be("CAD");
-        invoice.UnitPrice.Should().Be(120.625m);
-        invoice.TotalAmount.Should().Be(48_250.00m);
+        invoice.UnitPrice.Should().Be(720.00m);
+        invoice.TotalAmount.Should().Be(288_000.00m);
         invoice.DocumentDate.Should().Be(new DateOnly(2026, 10, 22));
-        invoice.PortOfLoading.Should().Be("Santos");
-        invoice.PortOfDischarge.Should().Be("Halifax");
+        invoice.PortOfLoading.Should().Be("Moose Jaw");
+        invoice.PortOfDischarge.Should().Be("Vancouver");
         invoice.GrossWeightKg.Should().BeNull();
     }
 
@@ -39,14 +39,14 @@ public class DeterministicDocumentExtractorTests
         billOfLading.DocumentType.Should().Be("BillOfLading");
         billOfLading.DocumentReference.Should().Be("BL-20417");
         billOfLading.ContractReference.Should().Be("CTR-1042");
-        billOfLading.Parties.Seller.Should().Be("Santos Coffee Exporters Ltda");
-        billOfLading.Parties.Buyer.Should().Be("Harbour and Grain Co.");
-        billOfLading.Parties.Broker.Should().Be("Northshore Brokerage");
-        billOfLading.Parties.Carrier.Should().Be("Bluewater Forwarding");
+        billOfLading.Parties.Seller.Should().Be("Wascana Plains Grain Co-operative");
+        billOfLading.Parties.Buyer.Should().Be("Harbour and Grain Terminals Ltd.");
+        billOfLading.Parties.Broker.Should().Be("Northshore Grain Brokerage");
+        billOfLading.Parties.Carrier.Should().Be("Bluewater Rail Logistics");
         billOfLading.Quantity.Should().Be(400m);
-        billOfLading.QuantityUnit.Should().Be("bag");
-        billOfLading.GrossWeightKg.Should().Be(24_280.00m);
-        billOfLading.NetWeightKg.Should().Be(24_000.00m);
+        billOfLading.QuantityUnit.Should().Be("tonne");
+        billOfLading.GrossWeightKg.Should().Be(526_000.00m);
+        billOfLading.NetWeightKg.Should().Be(400_000.00m);
         billOfLading.DocumentDate.Should().Be(new DateOnly(2026, 10, 21));
         billOfLading.Currency.Should().BeNull();
         billOfLading.TotalAmount.Should().BeNull();
@@ -62,8 +62,8 @@ public class DeterministicDocumentExtractorTests
         packingList.ContractReference.Should().Be("CTR-1042");
         packingList.Parties.Broker.Should().BeNull("a packing list has no notify party");
         packingList.Quantity.Should().Be(400m);
-        packingList.GrossWeightKg.Should().Be(24_280.00m);
-        packingList.NetWeightKg.Should().Be(24_000.00m);
+        packingList.GrossWeightKg.Should().Be(526_000.00m);
+        packingList.NetWeightKg.Should().Be(400_000.00m);
         packingList.DocumentDate.Should().Be(new DateOnly(2026, 10, 20));
         packingList.TotalAmount.Should().BeNull();
     }
@@ -71,15 +71,15 @@ public class DeterministicDocumentExtractorTests
     [Fact]
     public void Text_without_a_known_title_is_unreadable()
     {
-        var parse = () => DeterministicDocumentExtractor.Parse("Quarterly newsletter\nQuantity: 400 bags");
+        var parse = () => DeterministicDocumentExtractor.Parse("Quarterly newsletter\nQuantity: 400 tonnes");
 
         parse.Should().Throw<DocumentUnreadableException>().WithMessage("*no recognised title*");
     }
 
     [Theory]
     [InlineData("Quantity: 1,250.5 tonnes", 1250.5, "tonne")]
-    [InlineData("Quantity: 1 bag", 1, "bag")]
-    [InlineData("Quantity: 392 BAGS", 392, "bag")]
+    [InlineData("Quantity: 1 tonne", 1, "tonne")]
+    [InlineData("Quantity: 392 TONNES", 392, "tonne")]
     public void Quantities_are_read_with_thousands_separators_and_a_singular_unit(string line, double quantity, string unit)
     {
         var document = DeterministicDocumentExtractor.Parse($"PACKING LIST\nPacking List No: PL-1\nContract Ref: ctr-7\n{line}");
@@ -91,8 +91,8 @@ public class DeterministicDocumentExtractorTests
 
     [Theory]
     [InlineData("Quantity: about four hundred")]
-    [InlineData("Quantity: bags 400")]
-    [InlineData("Total Amount: 48,250.00")]
+    [InlineData("Quantity: tonnes 400")]
+    [InlineData("Total Amount: 288,000.00")]
     [InlineData("Total Amount: CAD forty")]
     [InlineData("Invoice Date: 22/10/2026")]
     [InlineData("Gross Weight: heavy")]

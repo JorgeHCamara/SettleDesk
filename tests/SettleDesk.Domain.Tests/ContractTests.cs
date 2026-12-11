@@ -11,22 +11,22 @@ public class ContractTests
     private static Contract Create(
         string reference = "ctr-1042",
         decimal quantity = 400m,
-        decimal unitPrice = 120.625m,
+        decimal unitPrice = 720.00m,
         string currency = "cad",
         Guid? seller = null,
         Guid? buyer = null) =>
-        new(Guid.NewGuid(), reference, "Green coffee", quantity, "bag", unitPrice, currency, "cif",
+        new(Guid.NewGuid(), reference, "Canola", quantity, "tonne", unitPrice, currency, "cpt",
             seller ?? Seller, buyer ?? Buyer, new DateOnly(2026, 9, 14));
 
     [Fact]
-    public void Ctr1042_is_worth_48250_cad()
+    public void Ctr1042_is_worth_288000_cad()
     {
         var contract = Create();
 
-        contract.TotalValue.Should().Be(48_250.00m);
+        contract.TotalValue.Should().Be(288_000.00m);
         contract.Reference.Should().Be("CTR-1042");
         contract.Currency.Should().Be("CAD");
-        contract.Incoterm.Should().Be("CIF");
+        contract.Incoterm.Should().Be("CPT");
     }
 
     [Fact]

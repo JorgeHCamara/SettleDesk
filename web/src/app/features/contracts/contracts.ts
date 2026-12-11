@@ -18,7 +18,7 @@ type State = 'loading' | 'ready' | 'error';
 export class Contracts {
   private readonly http = inject(HttpClient);
 
-  protected readonly columns = ['reference', 'commodity', 'quantity', 'totalValue', 'incoterm', 'seller', 'buyer', 'contractDate'];
+  protected readonly columns = ['reference', 'commodity', 'quantity', 'totalValue', 'quality', 'incoterm', 'seller', 'buyer', 'contractDate'];
   protected readonly state = signal<State>('loading');
   protected readonly contracts = signal<Contract[]>([]);
 

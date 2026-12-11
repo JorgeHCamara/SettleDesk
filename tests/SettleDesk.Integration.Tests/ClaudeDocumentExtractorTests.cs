@@ -116,7 +116,7 @@ public sealed class ClaudeDocumentExtractorTests
         messages.GetArrayLength().Should().Be(1);
         messages[0].GetProperty("role").GetString().Should().Be("user");
         messages[0].GetProperty("content").ToString().Should()
-            .Contain("<document>").And.Contain("INV-8841").And.Contain("CTR-1042").And.Contain("48,250.00")
+            .Contain("<document>").And.Contain("INV-8841").And.Contain("CTR-1042").And.Contain("288,000.00")
             .And.NotContain("{{document_text}}");
 
         var config = root.GetProperty("output_config");
@@ -156,7 +156,7 @@ public sealed class ClaudeDocumentExtractorTests
         {
             DocumentReference = "  INV-8841 ",
             Currency = "cad",
-            QuantityUnit = " Bag",
+            QuantityUnit = " Tonne",
             PortOfLoading = "   ",
         };
         using var handler = new StubHandler(StubHandler.Answer(Json(untidy)));
@@ -180,7 +180,7 @@ public sealed class ClaudeDocumentExtractorTests
         var extracted = await services.GetRequiredService<IDocumentExtractor>()
             .ExtractAsync(Sample(Samples.CommercialInvoice), TestContext.Current.CancellationToken);
 
-        extracted.TotalAmount.Should().Be(48_250.00m);
+        extracted.TotalAmount.Should().Be(288_000.00m);
         handler.Requests.Should().HaveCount(2);
         using var retry = JsonDocument.Parse(handler.Requests[1].Body);
         var messages = retry.RootElement.GetProperty("messages");

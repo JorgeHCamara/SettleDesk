@@ -9,13 +9,13 @@ public class MatchingTests
     private static readonly Guid Seller = Guid.NewGuid();
     private static readonly MatchingPolicy Policy = new();
 
-    private static Contract Ctr1042(string reference = "CTR-1042", string commodity = "Green coffee", DateOnly? date = null) =>
-        new(Guid.NewGuid(), reference, commodity, 400m, "bag", 120.625m, "CAD", "CIF", Seller, Guid.NewGuid(),
+    private static Contract Ctr1042(string reference = "CTR-1042", string commodity = "Canola", DateOnly? date = null) =>
+        new(Guid.NewGuid(), reference, commodity, 400m, "tonne", 720.00m, "CAD", "CPT", Seller, Guid.NewGuid(),
             date ?? new DateOnly(2026, 9, 14));
 
     private static Delivery DeliveryOf(Contract contract, decimal planned = 400m, decimal? realized = null, int arrivalDay = 18)
     {
-        var delivery = new Delivery(Guid.NewGuid(), contract.Id, planned, "Santos", "Halifax", new DateOnly(2026, 11, arrivalDay));
+        var delivery = new Delivery(Guid.NewGuid(), contract.Id, planned, "Moose Jaw", "Vancouver", new DateOnly(2026, 11, arrivalDay));
         if (realized is { } quantity)
         {
             delivery.Realize(quantity, new DateOnly(2026, 11, 20));
@@ -25,8 +25,8 @@ public class MatchingTests
     }
 
     private static InvoiceFacts Inv8841(
-        decimal quantity = 400m, decimal? amount = 48_250.00m, string? currency = "CAD", string? contractReference = "CTR-1042") =>
-        new("INV-8841", contractReference, "Santos Coffee Exporters Ltda", "Green coffee", quantity, amount, currency, new DateOnly(2026, 10, 22));
+        decimal quantity = 400m, decimal? amount = 288_000.00m, string? currency = "CAD", string? contractReference = "CTR-1042") =>
+        new("INV-8841", contractReference, "Wascana Plains Grain Co-operative", "Canola", quantity, amount, currency, new DateOnly(2026, 10, 22));
 
     // ---- Tolerance: properties over seeded random values ----
 
@@ -113,7 +113,7 @@ public class MatchingTests
     public void Quantity_is_compared_with_the_delivery_at_half_a_percent(decimal invoiced, bool matches)
     {
         var contract = Ctr1042();
-        var invoice = Inv8841(quantity: invoiced, amount: Math.Round(invoiced * 120.625m, 2));
+        var invoice = Inv8841(quantity: invoiced, amount: Math.Round(invoiced * 720.00m, 2));
 
         var findings = InvoiceMatcher.Evaluate(invoice, contract, DeliveryOf(contract), Policy);
 
@@ -121,11 +121,11 @@ public class MatchingTests
     }
 
     [Theory]
-    [InlineData(48250.00, true)]
-    [InlineData(48008.75, true)]   // exactly 0.5 percent under
-    [InlineData(48008.74, false)]
-    [InlineData(48491.25, true)]   // exactly 0.5 percent over
-    [InlineData(48491.26, false)]
+    [InlineData(288000.00, true)]
+    [InlineData(286560.00, true)]   // exactly 0.5 percent under
+    [InlineData(286559.99, false)]
+    [InlineData(289440.00, true)]   // exactly 0.5 percent over
+    [InlineData(289440.01, false)]
     public void Amount_is_compared_with_quantity_at_the_contract_price_at_half_a_percent(decimal amount, bool matches)
     {
         var contract = Ctr1042();
@@ -139,7 +139,7 @@ public class MatchingTests
     public void The_tolerance_is_configurable()
     {
         var contract = Ctr1042();
-        var invoice = Inv8841(quantity: 392m, amount: 392m * 120.625m);
+        var invoice = Inv8841(quantity: 392m, amount: 392m * 720.00m);
 
         InvoiceMatcher.Evaluate(invoice, contract, DeliveryOf(contract), new MatchingPolicy { TolerancePercent = 2m })
             .Should().BeEmpty("392 is exactly 2 percent under 400");
@@ -148,18 +148,18 @@ public class MatchingTests
     }
 
     [Fact]
-    public void An_invoice_for_400_bags_matches_the_planned_delivery_and_is_held_once_392_are_realized()
+    public void An_invoice_for_400_tonnes_matches_the_planned_delivery_and_is_held_once_392_are_realized()
     {
         var contract = Ctr1042();
 
         InvoiceMatcher.Evaluate(Inv8841(), contract, DeliveryOf(contract), Policy).Should().BeEmpty();
 
         var finding = InvoiceMatcher.Evaluate(Inv8841(), contract, DeliveryOf(contract, realized: 392m), Policy)
-            .Should().ContainSingle("the amount still agrees with the 400 bags billed").Subject;
+            .Should().ContainSingle("the amount still agrees with the 400 tonnes billed").Subject;
         finding.Type.Should().Be(DiscrepancyType.QuantityMismatch);
-        finding.Expected.Should().Be("392 bag");
-        finding.Actual.Should().Be("400 bag");
-        finding.Detail.Should().Be("Invoice INV-8841 bills 400 bag; the realized delivery for CTR-1042 is 392.");
+        finding.Expected.Should().Be("392 tonne");
+        finding.Actual.Should().Be("400 tonne");
+        finding.Detail.Should().Be("Invoice INV-8841 bills 400 tonne; the realized delivery for CTR-1042 is 392.");
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class MatchingTests
     {
         var contract = Ctr1042();
 
-        InvoiceMatcher.Evaluate(Inv8841(quantity: 300m, amount: 300m * 120.625m), contract, delivery: null, Policy)
+        InvoiceMatcher.Evaluate(Inv8841(quantity: 300m, amount: 300m * 720.00m), contract, delivery: null, Policy)
             .Should().ContainSingle().Which.Detail.Should().Contain("contract quantity");
     }
 
@@ -183,8 +183,8 @@ public class MatchingTests
 
     [Theory]
     [InlineData(null, "CAD")]
-    [InlineData(48250.00, "USD")]
-    [InlineData(48250.00, null)]
+    [InlineData(288000.00, "USD")]
+    [InlineData(288000.00, null)]
     public void A_missing_amount_or_another_currency_is_an_amount_mismatch(double? amount, string? currency)
     {
         var contract = Ctr1042();
@@ -212,7 +212,7 @@ public class MatchingTests
     public void A_contract_is_found_by_its_reference_however_it_is_typed(string reference)
     {
         var contract = Ctr1042();
-        var candidates = new[] { new ContractCandidate(Ctr1042("CTR-1044"), "Someone Else"), new ContractCandidate(contract, "Santos Coffee Exporters Ltda") };
+        var candidates = new[] { new ContractCandidate(Ctr1042("CTR-1044"), "Someone Else"), new ContractCandidate(contract, "Wascana Plains Grain Co-operative") };
 
         ContractResolver.Resolve(Inv8841(contractReference: reference), candidates, Policy)!.Contract.Should().BeSameAs(contract);
     }
@@ -223,8 +223,8 @@ public class MatchingTests
         var contract = Ctr1042();
         var candidates = new[]
         {
-            new ContractCandidate(contract, "SANTOS COFFEE EXPORTERS LTDA."),
-            new ContractCandidate(Ctr1042("CTR-2001", commodity: "Cocoa beans"), "Santos Coffee Exporters Ltda"),
+            new ContractCandidate(contract, "WASCANA PLAINS GRAIN CO-OPERATIVE."),
+            new ContractCandidate(Ctr1042("CTR-2001", commodity: "Cocoa beans"), "Wascana Plains Grain Co-operative"),
             new ContractCandidate(Ctr1042("CTR-2002"), "Another Seller"),
         };
 
@@ -240,7 +240,7 @@ public class MatchingTests
     public void The_date_window_is_inclusive(int daysFromInvoiceDate, bool found)
     {
         var contract = Ctr1042(date: new DateOnly(2026, 10, 22).AddDays(daysFromInvoiceDate));
-        var candidates = new[] { new ContractCandidate(contract, "Santos Coffee Exporters Ltda") };
+        var candidates = new[] { new ContractCandidate(contract, "Wascana Plains Grain Co-operative") };
 
         (ContractResolver.Resolve(Inv8841(contractReference: null), candidates, Policy) is not null).Should().Be(found);
     }
@@ -250,8 +250,8 @@ public class MatchingTests
     {
         var candidates = new[]
         {
-            new ContractCandidate(Ctr1042("CTR-3001"), "Santos Coffee Exporters Ltda"),
-            new ContractCandidate(Ctr1042("CTR-3002"), "Santos Coffee Exporters Ltda"),
+            new ContractCandidate(Ctr1042("CTR-3001"), "Wascana Plains Grain Co-operative"),
+            new ContractCandidate(Ctr1042("CTR-3002"), "Wascana Plains Grain Co-operative"),
         };
 
         ContractResolver.Resolve(Inv8841(contractReference: null), candidates, Policy).Should().BeNull();

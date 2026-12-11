@@ -32,8 +32,8 @@ public class ExtractedDocumentValidatorTests
         { "Currency", Invoice() with { Currency = null } },
         { "TotalAmount", Invoice() with { TotalAmount = null } },
         { "TotalAmount", Invoice() with { TotalAmount = -1m } },
-        { "Parties.Seller", Invoice() with { Parties = new ExtractedParties { Buyer = "Harbour and Grain Co." } } },
-        { "Parties.Buyer", Invoice() with { Parties = new ExtractedParties { Seller = "Santos Coffee Exporters Ltda" } } },
+        { "Parties.Seller", Invoice() with { Parties = new ExtractedParties { Buyer = "Harbour and Grain Terminals Ltd." } } },
+        { "Parties.Buyer", Invoice() with { Parties = new ExtractedParties { Seller = "Wascana Plains Grain Co-operative" } } },
         { "GrossWeightKg", Invoice() with { GrossWeightKg = 0m } },
         { "NetWeightKg", Invoice() with { NetWeightKg = -5m } },
     };

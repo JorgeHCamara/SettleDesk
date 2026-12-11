@@ -45,7 +45,13 @@
                         <p>{{ discrepancy.detail }}</p>
                         <dl class="discrepancy__values">
                           <div><dt>Expected</dt><dd>{{ discrepancy.expected }}</dd></div>
-                          <div><dt>Invoiced</dt><dd>{{ discrepancy.actual }}</dd></div>
+                          <div><dt>{{ discrepancy.type === 'QualityAdjustment' ? 'Found' : 'Invoiced' }}</dt><dd>{{ discrepancy.actual }}</dd></div>
+                          @if (discrepancy.priceAdjustmentPerUnit !== null) {
+                            <div>
+                              <dt>Price adjustment</dt>
+                              <dd>{{ invoice.currency }} {{ discrepancy.priceAdjustmentPerUnit | number: '1.2-2' }} per {{ invoice.quantityUnit }}</dd>
+                            </div>
+                          }
                         </dl>
 
                         @if (discrepancy.status === 'Open') {

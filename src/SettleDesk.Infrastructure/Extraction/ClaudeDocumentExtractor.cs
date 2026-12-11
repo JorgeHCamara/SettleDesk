@@ -189,7 +189,7 @@ internal static class ExtractionSchema
             },
             "commodity": { "type": ["string", "null"] },
             "quantity": { "type": ["number", "null"], "description": "Count of packages or units." },
-            "quantityUnit": { "type": ["string", "null"], "description": "Singular, lower case, for example bag." },
+            "quantityUnit": { "type": ["string", "null"], "description": "Singular, lower case, for example tonne." },
             "grossWeightKg": { "type": ["number", "null"] },
             "netWeightKg": { "type": ["number", "null"] },
             "currency": { "type": ["string", "null"], "description": "ISO 4217 code, upper case." },

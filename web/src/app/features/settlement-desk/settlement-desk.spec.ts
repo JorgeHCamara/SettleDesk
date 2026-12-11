@@ -10,29 +10,41 @@ const QUEUE_URL = '/api/settlement/queue';
 const mismatch: Discrepancy = {
   id: 'd15c0000-0000-4000-8000-000000000001',
   type: 'QuantityMismatch',
-  expected: '392 bag',
-  actual: '400 bag',
-  detail: 'Invoice INV-8841 bills 400 bag; the realized delivery for CTR-1042 is 392.',
+  expected: '392 tonne',
+  actual: '400 tonne',
+  detail: 'Invoice INV-8841 bills 400 tonne; the realized delivery for CTR-1042 is 392.',
   status: 'Open',
   raisedAt: '2026-11-18T15:00:00Z',
   resolutionNote: null,
   resolvedBy: null,
   resolvedAt: null,
+  priceAdjustmentPerUnit: null,
+};
+
+const dockage: Discrepancy = {
+  ...mismatch,
+  id: 'd15c0000-0000-4000-8000-000000000002',
+  type: 'QualityAdjustment',
+  expected: 'dockage up to 1 %',
+  actual: 'dockage 2.5 %',
+  detail:
+    'The delivery for CTR-1042 unloaded with 2.5 % dockage; the contract allows 1 %. The 1.5 points above the allowance change the price by CAD -10.80 per tonne, CAD -4,320.00 on the 400 tonne of invoice INV-8841.',
+  priceAdjustmentPerUnit: -10.8,
 };
 
 function inv8841(overrides: Partial<Invoice> = {}): Invoice {
   return {
     id: '1e000000-0000-4000-8000-000000008841',
     reference: 'INV-8841',
-    issuerName: 'Santos Coffee Exporters Ltda',
+    issuerName: 'Wascana Plains Grain Co-operative',
     contractId: 'c0471ac7-0000-4000-8000-000000001042',
     contractReference: 'CTR-1042',
     deliveryId: 'de11fe47-0000-4000-8000-000000000001',
     documentId: 'd0c00000-0000-4000-8000-000000000001',
-    amount: 48250,
+    amount: 288000,
     currency: 'CAD',
     quantity: 400,
-    quantityUnit: 'bag',
+    quantityUnit: 'tonne',
     status: 'Held',
     createdAt: '2026-11-18T14:00:00Z',
     releasedBy: null,
@@ -42,7 +54,7 @@ function inv8841(overrides: Partial<Invoice> = {}): Invoice {
   };
 }
 
-const NOTE = 'Short-shipped 8 bags; credit note CN-221 agreed.';
+const NOTE = 'Short-shipped 8 tonnes; credit note CN-221 agreed.';
 
 describe('SettlementDesk', () => {
   let fixture: ComponentFixture<SettlementDesk>;
@@ -100,15 +112,28 @@ describe('SettlementDesk', () => {
 
     const card = element.querySelector('mat-card')!.textContent!;
     expect(card).toContain('INV-8841');
-    expect(card).toContain('Santos Coffee Exporters Ltda');
+    expect(card).toContain('Wascana Plains Grain Co-operative');
     expect(card).toContain('CTR-1042');
-    expect(card).toContain('CAD48,250.00');
+    expect(card).toContain('CAD288,000.00');
     expect(card).toContain('Quantity mismatch');
     expect(card).toContain('the realized delivery for CTR-1042 is 392');
-    expect(card).toContain('392 bag');
+    expect(card).toContain('392 tonne');
     expect(button('Release INV-8841').disabled).toBe(true);
     expect(card).toContain('Resolve every discrepancy before releasing.');
     expect(element.querySelector('a')!.getAttribute('href')).toBe('/documents/d0c00000-0000-4000-8000-000000000001');
+  });
+
+  it('shows a quality adjustment with what was found and the price adjustment per tonne', async () => {
+    await show({ held: [inv8841({ discrepancies: [dockage] })], proposed: [] });
+
+    const text = element.textContent!;
+    expect(text).toContain('Quality adjustment');
+    expect(text).toContain('dockage up to 1 %');
+    expect(text).toContain('Found');
+    expect(text).toContain('dockage 2.5 %');
+    expect(text).toContain('Price adjustment');
+    expect(text).toContain('CAD -10.80 per tonne');
+    expect(button('Release INV-8841').disabled).toBe(true);
   });
 
   it('labels the note field with the discrepancy it belongs to', async () => {

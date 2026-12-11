@@ -144,13 +144,13 @@ public sealed class SubmissionApiTests : IDisposable
         var submission = (await read.Content.ReadFromJsonAsync<SubmissionDto>(TestContext.Current.CancellationToken))!;
         submission.Documents.Should().HaveCount(3).And.OnlyContain(d => d.Status == "EXTRACTED");
         submission.Documents.Should().OnlyContain(d =>
-            d.Extraction!.ContractReference == "CTR-1042" && d.Extraction.Quantity == 400m && d.Extraction.QuantityUnit == "bag");
+            d.Extraction!.ContractReference == "CTR-1042" && d.Extraction.Quantity == 400m && d.Extraction.QuantityUnit == "tonne");
 
         var invoice = submission.Documents.Single(d => d.FileName == Samples.CommercialInvoice);
         invoice.Extraction!.DocumentType.Should().Be("CommercialInvoice");
         invoice.Extraction.DocumentReference.Should().Be("INV-8841");
         invoice.Extraction.Currency.Should().Be("CAD");
-        invoice.Extraction.TotalAmount.Should().Be(48_250.00m);
+        invoice.Extraction.TotalAmount.Should().Be(288_000.00m);
         invoice.Attempts.Select(a => a.Stage).Should().Equal("Upload", "Extract");
         _publisher.Messages.Select(m => m.DocumentId).Should().BeEquivalentTo(submission.Documents.Select(d => d.DocumentId));
     }

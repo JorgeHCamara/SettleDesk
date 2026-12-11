@@ -25,14 +25,21 @@ public sealed record DeskResult(DeskOutcome Outcome, Guid? InvoiceId = null, str
 
 /// <summary>
 /// The shipper confirms what arrived. Invoices already compared with the delivery are compared
-/// again with the realized quantity, so 392 of 400 bags turns a matched invoice into a held one.
+/// again with the realized quantity, so 392 of 400 tonnes turns a matched invoice into a held one.
 /// </summary>
 public sealed class RealizeDeliveryHandler(
     ISettlementRepository settlement, ILedger ledger, MatchingPolicy policy, TimeProvider timeProvider)
 {
+    public Task<DeskResult> HandleAsync(
+        Guid deliveryId, decimal realizedQuantity, DateOnly? realizedOn, string actor, CancellationToken cancellationToken) =>
+        HandleAsync(deliveryId, realizedQuantity, realizedOn, DeliveryQuality.NotAssessed, actor, cancellationToken);
+
     public async Task<DeskResult> HandleAsync(
-        Guid deliveryId, decimal realizedQuantity, DateOnly? realizedOn, string actor, CancellationToken cancellationToken)
+        Guid deliveryId, decimal realizedQuantity, DateOnly? realizedOn, DeliveryQuality quality, string actor,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(quality);
+
         var delivery = await settlement.FindDeliveryAsync(deliveryId, cancellationToken);
         if (delivery is null)
         {
@@ -42,7 +49,7 @@ public sealed class RealizeDeliveryHandler(
         var now = timeProvider.GetUtcNow();
         try
         {
-            delivery.Realize(realizedQuantity, realizedOn ?? DateOnly.FromDateTime(now.UtcDateTime));
+            delivery.Realize(realizedQuantity, realizedOn ?? DateOnly.FromDateTime(now.UtcDateTime), quality.Grade, quality.DockagePercent);
         }
         catch (DomainException exception)
         {
@@ -50,7 +57,7 @@ public sealed class RealizeDeliveryHandler(
         }
 
         settlement.Add(AuditEntry.For(now, actor, AuditActions.DeliveryRealized, AuditActions.DeliveryEntity, delivery.Id,
-            $"Realized {realizedQuantity:0.####} of {delivery.PlannedQuantity:0.####} planned."));
+            $"Realized {realizedQuantity:0.####} of {delivery.PlannedQuantity:0.####} planned.{quality.Describe()}"));
 
         var held = new List<Invoice>();
         var contract = await settlement.FindContractAsync(delivery.ContractId, cancellationToken);
@@ -85,6 +92,29 @@ public sealed class RealizeDeliveryHandler(
         }
 
         return DeskResult.Done();
+    }
+}
+
+/// <summary>What the unload found about quality. Both are optional: not every commodity is graded.</summary>
+public sealed record DeliveryQuality(string? Grade, decimal? DockagePercent)
+{
+    public static DeliveryQuality NotAssessed { get; } = new(null, null);
+
+    /// <summary>Text for the audit entry, with a leading space, or nothing when nothing was assessed.</summary>
+    public string Describe()
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Grade))
+        {
+            parts.Add($"grade {Grade.Trim()}");
+        }
+
+        if (DockagePercent is { } dockage)
+        {
+            parts.Add(FormattableString.Invariant($"dockage {dockage:0.####} %"));
+        }
+
+        return parts.Count == 0 ? string.Empty : " Unload: " + string.Join(", ", parts) + ".";
     }
 }
 

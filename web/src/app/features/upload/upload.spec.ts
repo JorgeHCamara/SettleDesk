@@ -13,18 +13,18 @@ const invoiceFields: ExtractedDocument = {
   documentType: 'CommercialInvoice',
   documentReference: 'INV-8841',
   contractReference: 'CTR-1042',
-  parties: { seller: 'Santos Coffee Exporters Ltda', buyer: 'Harbour and Grain Co.', broker: 'Northshore Brokerage', carrier: null },
-  commodity: 'Green coffee, Santos NY 2/3',
+  parties: { seller: 'Wascana Plains Grain Co-operative', buyer: 'Harbour and Grain Terminals Ltd.', broker: 'Northshore Grain Brokerage', carrier: null },
+  commodity: 'Canola, No. 1 Canada',
   quantity: 400,
-  quantityUnit: 'bag',
+  quantityUnit: 'tonne',
   grossWeightKg: null,
   netWeightKg: null,
   currency: 'CAD',
-  unitPrice: 120.625,
-  totalAmount: 48250,
+  unitPrice: 720.00,
+  totalAmount: 288000,
   documentDate: '2026-10-22',
-  portOfLoading: 'Santos',
-  portOfDischarge: 'Halifax',
+  portOfLoading: 'Moose Jaw',
+  portOfDischarge: 'Vancouver',
 };
 
 function signIn(role: UserRole): void {
@@ -167,7 +167,7 @@ describe('Upload', () => {
     await settle();
 
     expect(element.querySelector('app-status-chip')!.textContent).toContain('Completed');
-    expect(element.querySelector('.upload__summary')!.textContent).toMatch(/INV-8841\s+· CAD 48,250\.00\s+· 400 bags/);
+    expect(element.querySelector('.upload__summary')!.textContent).toMatch(/INV-8841\s+· CAD 288,000\.00\s+· 400 tonnes/);
     expect(element.textContent).toContain('Every document has been processed.');
     expect(element.querySelector('a[href="/documents/d0c5e7a1-0000-4000-8000-000000000001"]')).not.toBeNull();
 

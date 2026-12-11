@@ -30,7 +30,9 @@ internal sealed class ContractReadStore(SettleDeskDbContext db) : IContractReadS
                 r.Contract.Incoterm,
                 r.Seller,
                 r.Buyer,
-                r.Contract.ContractDate))
+                r.Contract.ContractDate,
+                r.Contract.Grade,
+                r.Contract.DockageAllowancePercent))
             .ToList();
     }
 }

@@ -31,7 +31,7 @@ public sealed record MatchingPolicy
 }
 
 /// <summary>A difference found by <see cref="InvoiceMatcher"/>. It becomes a <see cref="Discrepancy"/> on the invoice.</summary>
-public sealed record MatchFinding(DiscrepancyType Type, string Expected, string Actual, string Detail);
+public sealed record MatchFinding(DiscrepancyType Type, string Expected, string Actual, string Detail, decimal? PriceAdjustmentPerUnit = null);
 
 public static class Tolerance
 {
@@ -199,11 +199,80 @@ public static class InvoiceMatcher
                 $"Invoice {invoice.Reference} totals {Money(contract.Currency, amount)}; {Number(invoice.Quantity)} {contract.Unit} at {contract.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture)} is {Money(contract.Currency, expectedAmount)}."));
         }
 
+        if (delivery is not null && QualityFinding(invoice, contract, delivery) is { } quality)
+        {
+            findings.Add(quality);
+        }
+
         return findings;
+    }
+
+    /// <summary>
+    /// The price change per unit for dockage above the allowance: the excess is not the
+    /// commodity, so the contract price falls by that share. 2.5 percent against an allowance
+    /// of 1.0 at CAD 720.00 is 1.5 percent of 720.00, CAD -10.80 per tonne. Rounded to cents.
+    /// </summary>
+    public static decimal DockageAdjustmentPerUnit(decimal unitPrice, decimal allowancePercent, decimal dockagePercent) =>
+        dockagePercent <= allowancePercent
+            ? 0m
+            : -Math.Round(unitPrice * (dockagePercent - allowancePercent) / 100m, 2, MidpointRounding.ToEven);
+
+    /// <summary>
+    /// One finding for the quality of a realized delivery: a grade other than the contract's,
+    /// dockage above the allowance, or both. Null when the delivery meets the contract or was
+    /// not assessed. There is no tolerance: an allowance is already the agreed margin.
+    /// </summary>
+    private static MatchFinding? QualityFinding(InvoiceFacts invoice, Contract contract, Delivery delivery)
+    {
+        var gradeDiffers = contract.Grade is not null
+            && delivery.RealizedGrade is not null
+            && TextKey.Normalize(contract.Grade) != TextKey.Normalize(delivery.RealizedGrade);
+        var excessDockage = contract.DockageAllowancePercent is { } allowance
+            && delivery.RealizedDockagePercent is { } dockage
+            && dockage > allowance;
+        if (!gradeDiffers && !excessDockage)
+        {
+            return null;
+        }
+
+        var expected = new List<string>();
+        var actual = new List<string>();
+        var detail = new List<string>();
+        decimal? adjustment = null;
+
+        if (excessDockage)
+        {
+            var allowed = contract.DockageAllowancePercent!.Value;
+            var found = delivery.RealizedDockagePercent!.Value;
+            var perUnit = DockageAdjustmentPerUnit(contract.UnitPrice, allowed, found);
+            var total = Math.Round(perUnit * invoice.Quantity, 2, MidpointRounding.ToEven);
+            adjustment = perUnit;
+            expected.Add($"dockage up to {Number(allowed)} %");
+            actual.Add($"dockage {Number(found)} %");
+            detail.Add(
+                $"The delivery for {contract.Reference} unloaded with {Number(found)} % dockage; the contract allows {Number(allowed)} %. "
+                + $"The {Number(found - allowed)} points above the allowance change the price by {Money(contract.Currency, perUnit)} per {contract.Unit}, "
+                + $"{Money(contract.Currency, total)} on the {Number(invoice.Quantity)} {contract.Unit} of invoice {invoice.Reference}.");
+        }
+
+        if (gradeDiffers)
+        {
+            expected.Add($"grade {contract.Grade}");
+            actual.Add($"grade {delivery.RealizedGrade}");
+            detail.Add(
+                $"It graded {delivery.RealizedGrade}; contract {contract.Reference} is for {contract.Grade} and sets no price for another grade.");
+        }
+
+        return new MatchFinding(
+            DiscrepancyType.QualityAdjustment,
+            string.Join(", ", expected),
+            string.Join(", ", actual),
+            string.Join(" ", detail),
+            adjustment);
     }
 
     private static string Number(decimal value) => value.ToString("#,0.####", CultureInfo.InvariantCulture);
 
     private static string Money(string currency, decimal amount) =>
-        $"{currency} {amount.ToString("#,0.00", CultureInfo.InvariantCulture)}";
+        $"{currency} {amount.ToString("#,0.00;-#,0.00", CultureInfo.InvariantCulture)}";
 }

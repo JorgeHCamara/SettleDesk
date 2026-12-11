@@ -79,7 +79,7 @@ public class ExtractDocumentHandlerTests
         var item = _ledger.Single(DocumentId);
         item.Status.Should().Be(LedgerStatus.Extracted);
         item.ExtractionResultJson.Should().Contain("\"documentReference\":\"INV-8841\"")
-            .And.Contain("\"totalAmount\":48250.00").And.Contain("\"currency\":\"CAD\"").And.Contain("\"quantity\":400");
+            .And.Contain("\"totalAmount\":288000.00").And.Contain("\"currency\":\"CAD\"").And.Contain("\"quantity\":400");
         item.IdempotencyKey.Should().Be(IdempotencyKey.Compute(_store.Bucket, _key, "etag-1", ProcessingStage.Extract));
         item.Attempts.Should().ContainSingle().Which.Should().Be(
             new LedgerAttempt(Now, ProcessingStage.Extract, AttemptOutcome.Succeeded, 1));

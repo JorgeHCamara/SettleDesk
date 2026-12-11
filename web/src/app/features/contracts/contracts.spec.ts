@@ -7,16 +7,18 @@ import { Contracts } from './contracts';
 const ctr1042: Contract = {
   id: 'c0471ac7-0000-4000-8000-000000001042',
   reference: 'CTR-1042',
-  commodity: 'Green coffee, Santos NY 2/3',
+  commodity: 'Canola, No. 1 Canada',
   quantity: 400,
-  unit: 'bag',
-  unitPrice: 120.625,
+  unit: 'tonne',
+  unitPrice: 720.00,
   currency: 'CAD',
-  totalValue: 48250,
-  incoterm: 'CIF',
-  seller: 'Santos Coffee Exporters Ltda',
-  buyer: 'Harbour and Grain Co.',
+  totalValue: 288000,
+  incoterm: 'CPT',
+  seller: 'Wascana Plains Grain Co-operative',
+  buyer: 'Harbour and Grain Terminals Ltd.',
   contractDate: '2026-09-14',
+  grade: 'No. 1 Canada',
+  dockageAllowancePercent: 1,
 };
 
 describe('Contracts', () => {
@@ -48,9 +50,9 @@ describe('Contracts', () => {
 
     const row = element.querySelector('tr[mat-row]')!.textContent!;
     expect(row).toContain('CTR-1042');
-    expect(row).toContain('CAD48,250.00');
-    expect(row).toContain('400 bag');
-    expect(row).toContain('Harbour and Grain Co.');
+    expect(row).toContain('CAD288,000.00');
+    expect(row).toContain('400 tonne');
+    expect(row).toContain('Harbour and Grain Terminals Ltd.');
   });
 
   it('shows an empty state', async () => {

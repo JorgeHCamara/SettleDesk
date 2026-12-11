@@ -6,34 +6,34 @@ namespace SettleDesk.Domain.Tests;
 public class InvoiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 14, 0, 0, TimeSpan.Zero);
-    private static readonly Guid Santos = Guid.NewGuid();
+    private static readonly Guid WascanaPlains = Guid.NewGuid();
 
     private static readonly MatchFinding Quantity =
-        new(DiscrepancyType.QuantityMismatch, "392 bag", "400 bag", "Invoice INV-8841 bills 400 bag; the realized delivery for CTR-1042 is 392.");
+        new(DiscrepancyType.QuantityMismatch, "392 tonne", "400 tonne", "Invoice INV-8841 bills 400 tonne; the realized delivery for CTR-1042 is 392.");
 
     private static readonly MatchFinding Amount =
-        new(DiscrepancyType.AmountMismatch, "CAD 48,250.00", "CAD 50,000.00", "Invoice INV-8841 totals CAD 50,000.00.");
+        new(DiscrepancyType.AmountMismatch, "CAD 288,000.00", "CAD 50,000.00", "Invoice INV-8841 totals CAD 50,000.00.");
 
-    private static Invoice Inv8841(Guid? issuer = null, string issuerName = "Santos Coffee Exporters Ltda") =>
+    private static Invoice Inv8841(Guid? issuer = null, string issuerName = "Wascana Plains Grain Co-operative") =>
         new(Guid.NewGuid(), " inv-8841 ", issuerName, issuer, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            48_250.00m, "cad", 400m, "bag", Now);
+            288_000.00m, "cad", 400m, "tonne", Now);
 
     [Fact]
     public void A_new_invoice_is_a_draft_with_a_normalized_reference()
     {
-        var invoice = Inv8841(Santos);
+        var invoice = Inv8841(WascanaPlains);
 
         invoice.Status.Should().Be(InvoiceStatus.Draft);
         invoice.Reference.Should().Be("INV-8841");
         invoice.Currency.Should().Be("CAD");
-        invoice.IssuerKey.Should().Be(Santos.ToString("D"));
+        invoice.IssuerKey.Should().Be(WascanaPlains.ToString("D"));
     }
 
     [Fact]
     public void The_issuer_key_falls_back_to_the_normalized_name()
     {
-        Inv8841(issuer: null, "Santos Coffee Exporters Ltda.").IssuerKey.Should().Be("name:SANTOSCOFFEEEXPORTERSLTDA");
-        Invoice.BuildIssuerKey(null, "  santos  coffee exporters LTDA ").Should().Be("name:SANTOSCOFFEEEXPORTERSLTDA");
+        Inv8841(issuer: null, "Wascana Plains Grain Co-operative.").IssuerKey.Should().Be("name:WASCANAPLAINSGRAINCOOPERATIVE");
+        Invoice.BuildIssuerKey(null, "  wascana  plains grain CO-OPERATIVE ").Should().Be("name:WASCANAPLAINSGRAINCOOPERATIVE");
         Invoice.BuildIssuerKey(null, null).Should().Be("name:UNKNOWN");
     }
 
@@ -90,10 +90,10 @@ public class InvoiceTests
         var blank = () => invoice.ResolveDiscrepancy(discrepancy.Id, "   ", "marcus@settledesk.test", Now);
         blank.Should().Throw<DomainException>();
 
-        invoice.ResolveDiscrepancy(discrepancy.Id, " Short-shipped 8 bags; credit note CN-221 agreed. ", "marcus@settledesk.test", Now.AddHours(1));
+        invoice.ResolveDiscrepancy(discrepancy.Id, " Short-shipped 8 tonnes; credit note CN-221 agreed. ", "marcus@settledesk.test", Now.AddHours(1));
 
         discrepancy.Status.Should().Be(DiscrepancyStatus.Resolved);
-        discrepancy.ResolutionNote.Should().Be("Short-shipped 8 bags; credit note CN-221 agreed.");
+        discrepancy.ResolutionNote.Should().Be("Short-shipped 8 tonnes; credit note CN-221 agreed.");
         discrepancy.ResolvedBy.Should().Be("marcus@settledesk.test");
         discrepancy.ResolvedAt.Should().Be(Now.AddHours(1));
         invoice.Status.Should().Be(InvoiceStatus.Held, "resolving does not release");
@@ -166,7 +166,7 @@ public class InvoiceTests
             invoice.ContractId,
             invoice.DeliveryId,
             Quantity = 400m,
-            Amount = 48_250.00m,
+            Amount = 288_000.00m,
             Currency = "CAD",
         });
     }
@@ -176,7 +176,7 @@ public class InvoiceTests
     [InlineData("INV-1", "CA")]
     public void Invalid_invoices_are_refused(string reference, string currency)
     {
-        var act = () => new Invoice(Guid.NewGuid(), reference, "Seller", null, null, null, Guid.NewGuid(), Guid.NewGuid(), 1m, currency, 1m, "bag", Now);
+        var act = () => new Invoice(Guid.NewGuid(), reference, "Seller", null, null, null, Guid.NewGuid(), Guid.NewGuid(), 1m, currency, 1m, "tonne", Now);
 
         act.Should().Throw<DomainException>();
     }

@@ -19,7 +19,7 @@ public sealed class MatchDocumentHandlerTests : IDisposable
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 15, 0, 0, TimeSpan.Zero);
     private static readonly Guid SubmissionId = Guid.Parse("5b000000-0000-4000-8000-000000000001");
     private static readonly Guid DocumentId = Guid.Parse("d0c00000-0000-4000-8000-000000000001");
-    private static readonly Guid SantosId = Guid.NewGuid();
+    private static readonly Guid WascanaId = Guid.NewGuid();
 
     private readonly InMemoryLedger _ledger = new();
     private readonly InMemoryIdempotencyStore _idempotency = new();
@@ -28,15 +28,15 @@ public sealed class MatchDocumentHandlerTests : IDisposable
     private readonly RecordingMetrics _metrics = new();
     private readonly FixedTimeProvider _time = new(Now);
     private readonly Contract _contract = new(
-        Guid.NewGuid(), "CTR-1042", "Green coffee", 400m, "bag", 120.625m, "CAD", "CIF", SantosId, Guid.NewGuid(), new DateOnly(2026, 9, 14));
+        Guid.NewGuid(), "CTR-1042", "Canola", 400m, "tonne", 720.00m, "CAD", "CPT", WascanaId, Guid.NewGuid(), new DateOnly(2026, 9, 14));
 
     private readonly Delivery _delivery;
     private readonly MatchDocumentHandler _handler;
 
     public MatchDocumentHandlerTests()
     {
-        _delivery = new Delivery(Guid.NewGuid(), _contract.Id, 400m, "Santos", "Halifax", new DateOnly(2026, 11, 18));
-        _settlement.Contracts.Add(new ContractCandidate(_contract, "Santos Coffee Exporters Ltda"));
+        _delivery = new Delivery(Guid.NewGuid(), _contract.Id, 400m, "Moose Jaw", "Vancouver", new DateOnly(2026, 11, 18));
+        _settlement.Contracts.Add(new ContractCandidate(_contract, "Wascana Plains Grain Co-operative"));
         _settlement.Deliveries.Add(_delivery);
         _handler = new MatchDocumentHandler(
             _ledger, _idempotency, _settlement, _metrics, new MatchingPolicy(), new PipelineOptions(), _time, NullLogger<MatchDocumentHandler>.Instance);
@@ -84,16 +84,16 @@ public sealed class MatchDocumentHandlerTests : IDisposable
         invoice.Should().BeEquivalentTo(new
         {
             Reference = "INV-8841",
-            IssuerName = "Santos Coffee Exporters Ltda",
-            IssuerCounterpartyId = SantosId,
+            IssuerName = "Wascana Plains Grain Co-operative",
+            IssuerCounterpartyId = WascanaId,
             ContractId = _contract.Id,
             DeliveryId = _delivery.Id,
             DocumentId,
             SubmissionId,
-            Amount = 48_250.00m,
+            Amount = 288_000.00m,
             Currency = "CAD",
             Quantity = 400m,
-            QuantityUnit = "bag",
+            QuantityUnit = "tonne",
             Status = InvoiceStatus.Matched,
             CreatedAt = Now,
         });
@@ -201,8 +201,8 @@ public sealed class MatchDocumentHandlerTests : IDisposable
         invoice.Discrepancies.Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
             Type = DiscrepancyType.QuantityMismatch,
-            Expected = "392 bag",
-            Actual = "400 bag",
+            Expected = "392 tonne",
+            Actual = "400 tonne",
             Status = DiscrepancyStatus.Open,
         });
         _settlement.Audit.Should().ContainSingle().Which.Action.Should().Be(AuditActions.InvoiceHeld);
@@ -215,7 +215,7 @@ public sealed class MatchDocumentHandlerTests : IDisposable
     {
         await SeedExtractedAsync(SampleText.CommercialInvoice
             .Replace("CTR-1042", "CTR-9999", StringComparison.Ordinal)
-            .Replace("Santos Coffee Exporters Ltda", "Unknown Trading SA", StringComparison.Ordinal));
+            .Replace("Wascana Plains Grain Co-operative", "Unknown Trading SA", StringComparison.Ordinal));
 
         await _handler.HandleAsync(Delivery(1), TestContext.Current.CancellationToken);
 

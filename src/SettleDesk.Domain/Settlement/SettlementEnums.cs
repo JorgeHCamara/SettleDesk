@@ -20,6 +20,9 @@ public enum DiscrepancyType
     QuantityMismatch = 0,
     AmountMismatch = 1,
     MissingContract = 2,
+
+    /// <summary>The delivery was graded below the contract grade or carried more dockage than the contract allows.</summary>
+    QualityAdjustment = 3,
 }
 
 public enum DiscrepancyStatus

@@ -12,15 +12,34 @@ const ctr1042: Delivery = {
   contractReference: 'CTR-1042',
   plannedQuantity: 400,
   realizedQuantity: null,
-  unit: 'bag',
+  unit: 'tonne',
   status: 'Pending',
-  originPort: 'Santos',
-  destinationPort: 'Halifax',
+  originPort: 'Moose Jaw',
+  destinationPort: 'Vancouver',
   plannedArrival: '2026-11-18',
   realizedOn: null,
+  contractGrade: 'No. 1 Canada',
+  dockageAllowancePercent: 1,
+  realizedGrade: null,
+  realizedDockagePercent: null,
 };
 
-const realized: Delivery = { ...ctr1042, realizedQuantity: 392, status: 'Realized', realizedOn: '2026-11-20' };
+const realized: Delivery = {
+  ...ctr1042,
+  realizedQuantity: 392,
+  status: 'Realized',
+  realizedOn: '2026-11-20',
+  realizedGrade: 'No. 1 Canada',
+  realizedDockagePercent: 1,
+};
+
+const ctr1044: Delivery = {
+  ...ctr1042,
+  id: 'de11fe47-0000-4000-8000-000000000003',
+  contractReference: 'CTR-1044',
+  contractGrade: null,
+  dockageAllowancePercent: null,
+};
 
 function signIn(role: UserRole): void {
   sessionStorage.setItem(
@@ -76,8 +95,8 @@ describe('Deliveries', () => {
 
     const row = element.querySelector('tr[mat-row]')!.textContent!;
     expect(row).toContain('CTR-1042');
-    expect(row).toContain('Santos to Halifax');
-    expect(row).toContain('400 bag');
+    expect(row).toContain('Moose Jaw to Vancouver');
+    expect(row).toContain('400 tonne');
     expect(row).toContain('Not yet');
     expect(row).toContain('Pending');
     expect(row).toContain('2026-11-18');
@@ -89,7 +108,7 @@ describe('Deliveries', () => {
     await show([realized]);
 
     const row = element.querySelector('tr[mat-row]')!.textContent!;
-    expect(row).toContain('392 bag');
+    expect(row).toContain('392 tonne');
     expect(row).toContain('Realized');
     expect(row).toContain('2026-11-20');
     expect(row).not.toContain('(planned)');
@@ -103,24 +122,83 @@ describe('Deliveries', () => {
     expect(element.textContent).not.toContain('Confirm arrival');
   });
 
-  it('lets the shipper confirm 392 of 400 bags', async () => {
+  it('lets the shipper confirm 392 of 400 tonnes', async () => {
     await create('Shipper');
     await show([ctr1042]);
     const input = element.querySelector<HTMLInputElement>('input[type=number]')!;
     expect(input.value).toBe('400');
-    expect(element.querySelector(`label[for="${input.id}"]`)!.textContent).toContain('bag arrived for CTR-1042');
+    expect(element.querySelector(`label[for="${input.id}"]`)!.textContent).toContain('tonne arrived for CTR-1042');
 
     await typeQuantity('392');
     confirmButton().click();
     const request = http.expectOne(`/api/deliveries/${ctr1042.id}/realize`);
     expect(request.request.method).toBe('PUT');
-    expect(request.request.body).toEqual({ realizedQuantity: 392, realizedOn: null });
+    expect(request.request.body).toEqual({
+      realizedQuantity: 392,
+      realizedOn: null,
+      realizedGrade: 'No. 1 Canada',
+      realizedDockagePercent: 1,
+    });
     request.flush(realized);
     await fixture.whenStable();
 
-    expect(element.querySelector('tr[mat-row]')!.textContent).toContain('392 bag');
+    expect(element.querySelector('tr[mat-row]')!.textContent).toContain('392 tonne');
     expect(element.querySelector('input')).toBeNull();
-    expect(element.querySelector('[role=status]')!.textContent).toContain('Arrival confirmed for CTR-1042: 392 of 400 bag.');
+    expect(element.querySelector('[role=status]')!.textContent).toContain('Arrival confirmed for CTR-1042: 392 of 400 tonne.');
+  });
+
+  it('sends the grade and dockage found at unload, starting from the contract terms', async () => {
+    await create('Shipper');
+    await show([ctr1042]);
+    const dockage = element.querySelector<HTMLInputElement>(`#dockage-${ctr1042.id}`)!;
+    const grade = element.querySelector<HTMLInputElement>(`#grade-${ctr1042.id}`)!;
+    expect(grade.value).toBe('No. 1 Canada');
+    expect(dockage.value).toBe('1');
+    expect(element.querySelector(`label[for="${dockage.id}"]`)!.textContent).toContain('Dockage percent for CTR-1042');
+    expect(element.querySelector('tr[mat-row]')!.textContent).toContain('up to 1.0 % dockage');
+
+    dockage.value = '2.5';
+    dockage.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    confirmButton().click();
+    const request = http.expectOne(`/api/deliveries/${ctr1042.id}/realize`);
+    expect(request.request.body).toEqual({
+      realizedQuantity: 400,
+      realizedOn: null,
+      realizedGrade: 'No. 1 Canada',
+      realizedDockagePercent: 2.5,
+    });
+    request.flush({ ...realized, realizedQuantity: 400, realizedDockagePercent: 2.5 });
+    await fixture.whenStable();
+
+    expect(element.querySelector('tr[mat-row]')!.textContent).toContain('No. 1 Canada, 2.5 % dockage');
+  });
+
+  it('refuses dockage outside 0 to 100 without calling the API', async () => {
+    await create('Shipper');
+    await show([ctr1042]);
+    const dockage = element.querySelector<HTMLInputElement>(`#dockage-${ctr1042.id}`)!;
+
+    dockage.value = '140';
+    dockage.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    confirmButton().click();
+    await fixture.whenStable();
+
+    expect(element.querySelector('[role=alert]')!.textContent).toContain('Enter the dockage for CTR-1042');
+  });
+
+  it('asks for no grade or dockage when the contract has no quality terms', async () => {
+    await create('Shipper');
+    await show([ctr1044]);
+
+    expect(element.querySelector(`#dockage-${ctr1044.id}`)).toBeNull();
+    expect(element.querySelector('tr[mat-row]')!.textContent).toContain('No quality terms');
+    confirmButton().click();
+    const request = http.expectOne(`/api/deliveries/${ctr1044.id}/realize`);
+    expect(request.request.body).toEqual({ realizedQuantity: 400, realizedOn: null, realizedGrade: null, realizedDockagePercent: null });
+    request.flush({ ...ctr1044, realizedQuantity: 400, status: 'Realized', realizedOn: '2026-11-20' });
+    await fixture.whenStable();
   });
 
   it.each(['', '-1', 'abc'])('refuses the quantity "%s" without calling the API', async (value) => {

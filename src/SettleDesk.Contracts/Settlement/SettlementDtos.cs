@@ -10,7 +10,8 @@ public sealed record DiscrepancyDto(
     DateTimeOffset RaisedAt,
     string? ResolutionNote,
     string? ResolvedBy,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    decimal? PriceAdjustmentPerUnit = null);
 
 public sealed record InvoiceDto(
     Guid Id,
@@ -35,6 +36,8 @@ public sealed record SettlementQueueDto(IReadOnlyList<InvoiceDto> Held, IReadOnl
 
 public sealed record AuditEntryDto(Guid Id, DateTimeOffset At, string Actor, string Action, string EntityType, Guid EntityId, string Detail);
 
-public sealed record RealizeDeliveryRequest(decimal RealizedQuantity, DateOnly? RealizedOn);
+/// <summary>Grade and dockage are optional: send them when the unload assessed them.</summary>
+public sealed record RealizeDeliveryRequest(
+    decimal RealizedQuantity, DateOnly? RealizedOn, string? RealizedGrade = null, decimal? RealizedDockagePercent = null);
 
 public sealed record ResolveDiscrepancyRequest(string? Note);

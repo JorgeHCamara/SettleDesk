@@ -6,7 +6,7 @@ namespace SettleDesk.Domain.Tests;
 public class DeliveryTests
 {
     private static Delivery Create(decimal planned = 400m) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), planned, "Santos", "Halifax", new DateOnly(2026, 11, 18));
+        new(Guid.NewGuid(), Guid.NewGuid(), planned, "Moose Jaw", "Vancouver", new DateOnly(2026, 11, 18));
 
     [Fact]
     public void A_new_delivery_is_pending()
@@ -71,7 +71,7 @@ public class DeliveryTests
     [Fact]
     public void Ports_are_required()
     {
-        var act = () => new Delivery(Guid.NewGuid(), Guid.NewGuid(), 1m, " ", "Halifax", new DateOnly(2026, 1, 1));
+        var act = () => new Delivery(Guid.NewGuid(), Guid.NewGuid(), 1m, " ", "Vancouver", new DateOnly(2026, 1, 1));
 
         act.Should().Throw<DomainException>().WithMessage("OriginPort is required.");
     }

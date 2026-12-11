@@ -49,6 +49,7 @@ internal sealed class DiscrepancyConfiguration : IEntityTypeConfiguration<Discre
         builder.Property(d => d.Expected).HasMaxLength(Discrepancy.ValueMaxLength).IsRequired();
         builder.Property(d => d.Actual).HasMaxLength(Discrepancy.ValueMaxLength).IsRequired();
         builder.Property(d => d.Detail).HasMaxLength(Discrepancy.DetailMaxLength).IsRequired();
+        builder.Property(d => d.PriceAdjustmentPerUnit).HasPrecision(18, 4);
         builder.Property(d => d.ResolutionNote).HasMaxLength(Discrepancy.NoteMaxLength);
         builder.Property(d => d.ResolvedBy).HasMaxLength(Discrepancy.ActorMaxLength);
         builder.HasIndex(d => d.InvoiceId);

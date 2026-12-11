@@ -15,23 +15,25 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
 endobj
 6 0 obj
-<< /Length 965 >>
+<< /Length 1102 >>
 stream
 BT /F2 16 Tf 72 742 Td (COMMERCIAL INVOICE) Tj ET
 BT /F1 11 Tf 72 704 Td (Invoice No: INV-8841) Tj ET
 BT /F1 11 Tf 72 684 Td (Contract Ref: CTR-1042) Tj ET
-BT /F1 11 Tf 72 664 Td (Seller: Santos Coffee Exporters Ltda) Tj ET
-BT /F1 11 Tf 72 644 Td (Buyer: Harbour and Grain Co.) Tj ET
-BT /F1 11 Tf 72 624 Td (Broker: Northshore Brokerage) Tj ET
+BT /F1 11 Tf 72 664 Td (Seller: Wascana Plains Grain Co-operative) Tj ET
+BT /F1 11 Tf 72 644 Td (Buyer: Harbour and Grain Terminals Ltd.) Tj ET
+BT /F1 11 Tf 72 624 Td (Broker: Northshore Grain Brokerage) Tj ET
 BT /F1 11 Tf 72 604 Td (Invoice Date: 2026-10-22) Tj ET
-BT /F1 11 Tf 72 584 Td (Incoterm: CIF Halifax) Tj ET
-BT /F1 11 Tf 72 564 Td (Port of Loading: Santos) Tj ET
-BT /F1 11 Tf 72 544 Td (Port of Discharge: Halifax) Tj ET
-BT /F1 11 Tf 72 524 Td (Description of Goods: Green coffee, Santos NY 2/3) Tj ET
-BT /F1 11 Tf 72 504 Td (Quantity: 400 bags) Tj ET
-BT /F1 11 Tf 72 484 Td (Unit Price: CAD 120.625) Tj ET
-BT /F1 11 Tf 72 464 Td (Total Amount: CAD 48,250.00) Tj ET
-BT /F1 11 Tf 72 444 Td (Payment Terms: Net 30 days from invoice date) Tj ET
+BT /F1 11 Tf 72 584 Td (Incoterm: CPT Vancouver) Tj ET
+BT /F1 11 Tf 72 564 Td (Port of Loading: Moose Jaw) Tj ET
+BT /F1 11 Tf 72 544 Td (Port of Discharge: Vancouver) Tj ET
+BT /F1 11 Tf 72 524 Td (Description of Goods: Canola, No. 1 Canada) Tj ET
+BT /F1 11 Tf 72 504 Td (Quantity: 400 tonnes) Tj ET
+BT /F1 11 Tf 72 484 Td (Unit Price: CAD 720.00) Tj ET
+BT /F1 11 Tf 72 464 Td (Grade: No. 1 Canada) Tj ET
+BT /F1 11 Tf 72 444 Td (Dockage Allowance: 1.0 percent) Tj ET
+BT /F1 11 Tf 72 424 Td (Total Amount: CAD 288,000.00) Tj ET
+BT /F1 11 Tf 72 404 Td (Payment Terms: Net 30 days from invoice date) Tj ET
 BT /F1 8 Tf 72 60 Td (SettleDesk sample document. All data is invented.) Tj ET
 endstream
 endobj
@@ -47,5 +49,5 @@ xref
 trailer
 << /Size 7 /Root 1 0 R >>
 startxref
-1466
+1604
 %%EOF
