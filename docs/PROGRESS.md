@@ -11,7 +11,7 @@
 | 4 | Observability | Merged 2026-12-10 | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
 | 5 | Production support lab | Merged 2026-12-10 | [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12) | [#13](https://github.com/JorgeHCamara/SettleDesk/pull/13) |
 | 6 | Nightly reconciliation, AWS IaC and CI/CD | Merged 2026-12-11. No `terraform apply` and no `deploy.yml` run: the AWS deploy is still not approved ([#16](https://github.com/JorgeHCamara/SettleDesk/issues/16)) | [#14](https://github.com/JorgeHCamara/SettleDesk/issues/14) | [#15](https://github.com/JorgeHCamara/SettleDesk/pull/15) |
-| 7 | Polish for interviews | In progress. Includes the Canadian canola example and the dockage `QualityAdjustment` | [#16](https://github.com/JorgeHCamara/SettleDesk/issues/16), [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | |
+| 7 | Polish for interviews | PR open. Includes the Canadian canola example and the dockage `QualityAdjustment` | [#16](https://github.com/JorgeHCamara/SettleDesk/issues/16), [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | [#17](https://github.com/JorgeHCamara/SettleDesk/pull/17) |
 
 A phase starts only when an issue authored by JorgeHCamara says to proceed and the previous
 phase's PR is merged.
