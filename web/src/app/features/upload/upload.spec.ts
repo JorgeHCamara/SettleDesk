@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { POLL_INTERVAL_MS } from '../../core/documents.service';
-import { submissionOf, trackedDocument } from '../../core/documents.service.spec';
+import { submissionOf, trackedDocument } from '../../testing/fixtures';
 import { ExtractedDocument, UserRole } from '../../core/models';
 import { Upload } from './upload';
 

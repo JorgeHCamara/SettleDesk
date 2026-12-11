@@ -2,31 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { DocumentsService, POLL_INTERVAL_MS, isSettled } from './documents.service';
-import { DocumentStatus, Submission, TrackedDocument } from './models';
-
-export function trackedDocument(overrides: Partial<TrackedDocument> = {}): TrackedDocument {
-  return {
-    documentId: 'd0c5e7a1-0000-4000-8000-000000000001',
-    submissionId: '5b3f1c2e-0000-4000-8000-000000000001',
-    fileName: 'commercial-invoice-INV-8841.pdf',
-    sizeBytes: 1670,
-    status: 'RECEIVED',
-    uploadedAt: '2026-12-09T14:00:00Z',
-    updatedAt: '2026-12-09T14:00:00Z',
-    attempts: [],
-    extraction: null,
-    ...overrides,
-  };
-}
-
-export function submissionOf(...documents: TrackedDocument[]): Submission {
-  return {
-    submissionId: '5b3f1c2e-0000-4000-8000-000000000001',
-    contractReference: 'CTR-1042',
-    submittedAt: '2026-12-09T14:00:00Z',
-    documents,
-  };
-}
+import { DocumentStatus } from './models';
+import { submissionOf, trackedDocument } from '../testing/fixtures';
 
 describe('DocumentsService', () => {
   let service: DocumentsService;

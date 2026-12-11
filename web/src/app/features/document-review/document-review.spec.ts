@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { POLL_INTERVAL_MS } from '../../core/documents.service';
-import { trackedDocument } from '../../core/documents.service.spec';
+import { trackedDocument } from '../../testing/fixtures';
 import { DocumentReview } from './document-review';
 
 const URL = '/api/documents/d0c5e7a1-0000-4000-8000-000000000001';

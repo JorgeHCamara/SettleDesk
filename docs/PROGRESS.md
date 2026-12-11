@@ -667,7 +667,7 @@ All run on 2026-12-11 UTC (the evening of 2026-12-10 local time) in pinned conta
 | `dotnet build` | 0 warnings, 0 errors (warnings are errors). |
 | `dotnet test --coverage --coverage-output-format cobertura` | **504 passed, 0 failed, 0 skipped** in 8 min 39 s (Domain, Application and Integration tests; SQL Server and PostgreSQL through Testcontainers, LocalStack 4.4.0 for S3, SQS and DynamoDB). |
 | Coverage report | Three Cobertura files in `TestResults/`. Line coverage per test project: Domain tests 89.5 %, Application tests 75.3 %, Integration tests 80.5 % (these include test code and migrations). Merged over the three and counting only `src/` without migrations: **77.0 % of lines** (4,895 of 6,356). Domain 99.6 %, Contracts 99.2 %, Application 88.8 %, Infrastructure 82.6 %, Workers.Reconcile 79.5 %, Workers.Extract 76.4 %, Api 68.4 %, Workers.Match 51.8 %. `FailureInjector` and `OpsExporter` are at 0 %: no unit test loads them, they are exercised only by the running stack. There is no coverage threshold. |
-| `ng build`, `ng test --watch=false` | Build passed. 141 tests in 15 files passed. A first run under load lost three files to "Failed to start forks worker ... Timeout waiting for worker to respond"; alone it passed. |
+| `ng build`, `ng test --watch=false` | Build passed. **131 tests in 15 files, 10 runs in a row, all passed** (after the review fix below). Before the fix a run reported 141 tests and passed, and CI on `ac9c3c9` failed. |
 | Seeded canola contract settles on the happy path; dockage scenario gives a `QualityAdjustment` with the correct price adjustment and a `Held` invoice the analyst resolves and releases (#10) | `SettlementApiTests.Dockage_of_2_5_percent_holds_the_invoice_with_a_quality_adjustment_that_the_analyst_resolves_and_releases` (API, SQL Server, real extract and match handlers), `DeskHandlersTests.Dockage_above_the_allowance_...`, `QualityAdjustmentTests` (20 cases), all in the run above. |
 | Playwright against the fresh stack | 3 passed (1.3 min): upload, 400 tonnes with 2.5 percent dockage, quality adjustment of CAD -10.80 per tonne resolved, INV-8841 released; the operator pages; the dashboard screenshot. |
 | The demo script end to end | Ran on the same stack, see below. |
@@ -732,6 +732,19 @@ take a third of the time; `docs/demo-script.md` gives the times for the defaults
   after each), and that `lambda-error-rate-high` fires too. Both are in the script now.
 - After a redrive the row leaves the console until the message returns, so **Quarantine**
   cannot follow at once. The script says how to handle that live.
+- **Review of PR #17 (Jorge, 2026-12-11): the Angular job failed in CI** with "No test
+  suite found in file .../documents.service.spec.ts". Root cause, confirmed by running the
+  unfixed commit six times in a container: `upload.spec.ts` and `document-review.spec.ts`
+  imported two fixtures from `documents.service.spec.ts`. Importing a spec evaluates its
+  `describe` blocks inside the importer. So the five `DocumentsService` tests ran up to
+  three times (the count moved between 131, 136 and 141 from run to run), and when an
+  importer had loaded the module first in the same worker, the file itself had nothing left
+  to register and failed. 2 of 6 runs failed, with no worker timeout involved; I had
+  wrongly put the earlier local failure down to load. Fix: the fixtures moved to
+  `web/src/app/testing/fixtures.ts` (excluded from the application build), and `ci.yml`
+  fails when a spec imports another spec. After the fix: 10 of 10 runs passed, each with
+  the same 131 tests. The real number of Angular tests is 131: the 141 reported above and
+  the 132 reported in Phase 6 counted the five tests more than once.
 
 ## Open issues
 
@@ -773,8 +786,9 @@ take a third of the time; `docs/demo-script.md` gives the times for the defaults
 - `lambda-error-rate-high` fires on a single poison document when nothing else is being
   processed (Phase 7 rehearsal). That is by design of a rate over few deliveries; a minimum
   number of deliveries in the rule would stop it, and would also delay it on a quiet desk.
-- The Angular unit tests can lose test files to a worker start timeout when the machine is
-  busy with something else; rerun them alone.
+- The Angular unit tests once lost three files to a worker start timeout
+  ("Failed to start forks worker") while other containers were running. That is separate
+  from the spec import bug fixed in Phase 7 and has not been seen in CI.
 
 ## How to resume
 
