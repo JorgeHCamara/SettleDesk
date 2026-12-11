@@ -48,6 +48,25 @@ public sealed class OpsMetrics : IDisposable
                 .Select(pair => new Measurement<long>(pair.Value, new KeyValuePair<string, object?>("type", pair.Key))),
             description: "Open discrepancies, by type.");
         _meter.CreateObservableGauge(
+            "settledesk_reconciliation_leftovers",
+            () => state.Current.LastReconciliation is { } report
+                ? [new Measurement<long>(report.LeftoverCount)]
+                : Array.Empty<Measurement<long>>(),
+            description: "Leftovers that still need a person, on the latest reconciliation report.");
+        _meter.CreateObservableGauge(
+            "settledesk_reconciliation_last_run_age",
+            () => state.Current.LastReconciliation is { } report
+                ? [new Measurement<double>(Math.Max(0, (timeProvider.GetUtcNow() - report.StartedAt).TotalSeconds))]
+                : Array.Empty<Measurement<double>>(),
+            unit: "s",
+            description: "Time since the latest reconciliation run started. No value until a run exists.");
+        _meter.CreateObservableGauge(
+            "settledesk_reconciliation_last_run_failed",
+            () => state.Current.LastReconciliation is { } report
+                ? [new Measurement<long>(report.Status == "Failed" ? 1 : 0)]
+                : Array.Empty<Measurement<long>>(),
+            description: "1 when the latest reconciliation run failed, 0 otherwise.");
+        _meter.CreateObservableGauge(
             "settledesk_ops_collection_success",
             () => state.Current.LastCollectionSucceeded ? 1 : 0,
             description: "1 when the last collection round read every source, 0 when it failed.");

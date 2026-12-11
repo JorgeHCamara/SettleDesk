@@ -29,6 +29,10 @@ tests/e2e/playwright-report/
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
+tfplan.json
+backend_override.tf
+*.tfvars
 crash.log
 
 # Build outputs and packages

@@ -9,9 +9,12 @@ namespace SettleDesk.Infrastructure.Aws;
 /// Scans the ledger for its status counts. A scan reads every item, which is fine for a desk
 /// with thousands of documents and wrong for millions; see ADR-0033 for what would replace it.
 /// </summary>
-internal sealed class DynamoDbLedgerStatistics(IAmazonDynamoDB dynamoDb, AwsOptions options) : ILedgerStatistics
+internal sealed class DynamoDbLedgerStatistics(IAmazonDynamoDB dynamoDb, AwsOptions options) : ILedgerStatistics, ILedgerScan
 {
-    public async Task<LedgerStatistics> GetAsync(CancellationToken cancellationToken)
+    public async Task<LedgerStatistics> GetAsync(CancellationToken cancellationToken) =>
+        LedgerStatistics.From(await ListAsync(cancellationToken));
+
+    public async Task<IReadOnlyList<LedgerItem>> ListAsync(CancellationToken cancellationToken)
     {
         var items = new List<LedgerItem>();
         Dictionary<string, AttributeValue>? startKey = null;
@@ -31,6 +34,6 @@ internal sealed class DynamoDbLedgerStatistics(IAmazonDynamoDB dynamoDb, AwsOpti
         }
         while (startKey is not null);
 
-        return LedgerStatistics.From(items);
+        return items;
     }
 }

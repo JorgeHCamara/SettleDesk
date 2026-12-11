@@ -71,9 +71,6 @@ Added on 2026-12-09 for Phase 4:
 | OpenTelemetry.Instrumentation.AspNetCore / .Runtime / .SqlClient | 1.21.0 | nuget.org |
 | OpenTelemetry.Exporter.Prometheus.AspNetCore | 1.21.0-beta.1 (no stable version exists, see ADR-0031) | nuget.org |
 
-Not yet verified (deferred to the phase that first uses them): the Terraform and provider
-versions (Phase 6).
-
 Added on 2026-12-10 for Phase 5:
 
 | Item | Verified value | Source |
@@ -82,6 +79,29 @@ Added on 2026-12-10 for Phase 5:
 | Microsoft.Bcl.Cryptography | 10.0.16 (first version patched for GHSA-jhxf-6qff-p2jg, see ADR-0044) | nuget.org, GitHub advisory database |
 | @playwright/test | 1.65.2 | npm registry |
 | mcr.microsoft.com/playwright | v1.65.2-noble (same version as the package, browsers included) | Microsoft Artifact Registry |
+
+Added on 2026-12-10 for Phase 6:
+
+| Item | Verified value | Source |
+| --- | --- | --- |
+| Terraform | 1.17.3; image `hashicorp/terraform:1.17.3` | HashiCorp releases, Docker Hub tags |
+| Terraform provider `hashicorp/aws` | 6.75.0 (locked in `.terraform.lock.hcl`) | Terraform Registry |
+| Terraform provider `hashicorp/random` | 3.9.1 (locked in `.terraform.lock.hcl`) | Terraform Registry |
+| Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | nuget.org |
+| Amazon.AuroraDsql.EntityFrameworkCore | 1.0.0 | nuget.org |
+| AWSSDK.StepFunctions | 4.1.0.5 | nuget.org |
+| AWSSDK.SimpleSystemsManagement | 4.1.2.3 | nuget.org |
+| Amazon.Lambda.AspNetCoreServer.Hosting | 2.2.1 | nuget.org |
+| Amazon.Lambda.RuntimeSupport | 2.3.3 | nuget.org |
+| Testcontainers.PostgreSql | 4.17.0 | nuget.org |
+| PostgreSQL image (tests only) | `postgres:16.16-bookworm` | Docker Hub tags |
+| actions/checkout | v7.0.1 | GitHub releases (`gh release view`) |
+| actions/setup-dotnet | v6.1.0 | GitHub releases |
+| actions/setup-node | v7.2.0 | GitHub releases |
+| actions/upload-artifact | v7.0.2 | GitHub releases |
+| actions/download-artifact | v8.0.2 | GitHub releases |
+| aws-actions/configure-aws-credentials | v6.3.2 | GitHub releases |
+| hashicorp/setup-terraform | v4.0.1 | GitHub releases |
 
 ## ADR-0001: Target .NET 10
 
@@ -845,3 +865,245 @@ other state. Reset twice in a row leaves both consumers enabled (checked in the 
 
 **Consequences.** One more read per switch. Against AWS the no-op update would have been
 harmless; the code no longer depends on that.
+
+## ADR-0048: The reconciliation is a pure comparison, and its report is one row
+
+**Context.** Phase 6 asks for a nightly run that compares settlements, deliveries and
+invoices and writes a report of the leftovers that still need a person.
+
+**Decision.** `Reconciler.FindLeftovers` in the Domain is a pure function over a snapshot
+(invoices, settlement lines, deliveries, documents of the ledger) and a policy. It returns
+leftovers of eight kinds: held invoice, unreleased invoice, released without a settlement
+line, settlement line mismatch, orphan settlement line, delivered and not invoiced, delivery
+overdue, stuck document. The policy has three numbers (`Reconciliation:ReleaseAfterHours`
+48, `DeliveryOverdueAfterDays` 3, `StuckAfterMinutes` 60). The report is one row in
+`reconciliation_reports` with the leftovers as JSON text in one column.
+
+**Consequences.** The rules are unit tested without a database. A report is read and
+written whole, so one column is enough and it works the same on SQL Server and Aurora DSQL
+(which has no JSON column type). Nobody can query "all reports that mention INV-8841" in
+SQL; the UI filters in the browser.
+
+## ADR-0049: One reconcile function with three actions, and the run id is the execution name
+
+**Context.** The state machine has to reconcile, report, retry and catch. Step Functions
+retries a task, so a step can run twice.
+
+**Decision.** `infra/statemachine/reconcile.asl.json` has `Reconcile` then `Report`, each
+with a retry (2 attempts, 5 s, backoff 2) and a catch to `RecordFailure`, which ends in a
+`Fail` state. All three tasks invoke the same Lambda with `action` set to `reconcile`,
+`report` or `fail`. The run id is `$$.Execution.Name`, and `reconciliation_reports.RunId`
+has a unique index. Every action first looks for the report of its run id, so a retried step
+finds its own row and changes nothing. The same file is used by the local bootstrap and by
+Terraform; `${reconcile_function_arn}` is the only placeholder.
+
+**Consequences.** One function, one IAM role and one package instead of three. A failed
+run still leaves a report with the reason, which the UI shows. The manual trigger
+(`POST /api/admin/reconciliation/run`, Operator, `Idempotency-Key` required) names the
+execution `manual-<key>`, so the same key never starts a second run (ADR-0043 pattern).
+
+## ADR-0050: The Postgres migration set is hand-written SQL, applied by our own migrator
+
+**Context.** Aurora DSQL is PostgreSQL compatible with limits: one DDL statement per
+transaction, no foreign keys, no sequences, indexes are created with `CREATE INDEX ASYNC`.
+EF Core migrations for Npgsql generate statements DSQL rejects.
+
+**Decision.** `Persistence/Migrations/Postgres/*.sql` is written by hand to mirror the SQL
+Server model (same table and column names). `PostgresSchemaMigrator` applies each script
+once, one statement per transaction, records it in `schema_migrations`, replaces
+`{{ASYNC}}` with `ASYNC` on DSQL only, and retries on serialization conflicts (40001,
+OC000, OC001). Every statement is `IF NOT EXISTS`, so a half-applied script can run again.
+`Database:Provider=Postgres` without `Database:Dsql:Endpoint` is plain PostgreSQL, used by
+the Testcontainers tests (`postgres:16.16-bookworm`, the major version DSQL is compatible
+with).
+
+**Consequences.** Two migration sets to keep in step. `PostgresProviderTests` fails when a
+table, column or unique index of the EF model is missing from the hand-written schema. The
+tests run against PostgreSQL, not against DSQL: DSQL-only behaviour (async index builds,
+optimistic concurrency errors, IAM tokens) is not verified until a cluster exists.
+
+## ADR-0051: Without foreign keys, the application checks references before it saves
+
+**Context.** Aurora DSQL does not enforce foreign keys. The build prompt asks for the
+checks in the application layer, with tests that prove them.
+
+**Decision.** `ReferenceGuardInterceptor` is added to the DbContext on the Postgres
+provider. Before a save it reads the foreign keys from the EF model: an added or changed
+row must point at a row that exists (or is added in the same save), and a deleted row must
+have nothing pointing at it. A violation throws `DbUpdateException` and nothing is written.
+
+**Consequences.** One place, driven by the model, so a new relationship is covered without
+new code. It costs one query per reference. It is a check then a write, so two concurrent
+transactions can still race where a database constraint would not; the reconciliation
+reports orphan settlement lines for that reason. `PostgresProviderTests` proves the refusal
+and also shows that the same insert succeeds without the guard.
+
+## ADR-0052: Aurora DSQL through the official EF Core adapter, with the admin role for now
+
+**Context.** DSQL authenticates with short-lived IAM tokens and rejects some statements EF
+Core sends (isolation levels, savepoints).
+
+**Decision.** With `Database:Dsql:Endpoint` set, the hosts use
+`Amazon.AuroraDsql.EntityFrameworkCore` 1.0.0 (`AddDsqlDataSource`, `UseDsql`), which signs
+the tokens and retries on optimistic concurrency conflicts. All functions connect as the
+`admin` role with `dsql:DbConnectAdmin`.
+
+**Consequences.** The adapter is built against EF Core 9; a test builds the model and a
+query through it on EF Core 10 without a connection, which is all that can be checked
+without a cluster. A database role per function with `dsql:DbConnect` is the least
+privilege end state and is listed as follow-up work.
+
+## ADR-0053: Secrets come from SSM Parameter Store at start-up
+
+**Context.** The cloud deployment keeps the JWT signing key, the seed password and the
+Claude key as SecureString parameters, not in Lambda environment variables and not in
+Secrets Manager (which bills per secret).
+
+**Decision.** When `Secrets:SsmPrefix` is set, `SsmSecrets.LoadAsync` reads the parameters
+under the prefix once at start-up and adds them to configuration: `jwt-signing-key` to
+`Jwt:SigningKey`, `seed-user-password` to `Seed:UserPassword`, `anthropic-api-key` to
+`ANTHROPIC_API_KEY`. Locally the prefix is empty and nothing is read.
+
+**Consequences.** Terraform creates the parameters with generated values and never prints
+them. A rotated secret is picked up on the next cold start. Each function's role can read
+only the parameters it needs.
+
+## ADR-0054: The API runs on Lambda behind CloudFront with the token in a second header
+
+**Context.** The Function URL uses `AWS_IAM` auth and CloudFront signs requests with origin
+access control. That signature replaces the `Authorization` header, and for POST and PUT
+it needs the body hash from the client in `x-amz-content-sha256`.
+
+**Decision.** `AddAWSLambdaHosting(LambdaEventSource.HttpApi)` lets the same `Program.cs`
+run in Kestrel and on Lambda. The web app sends the JWT in `Authorization` and in
+`X-SettleDesk-Authorization`; the API reads the second when the first is not a bearer
+token. On HTTPS the web app adds `x-amz-content-sha256` to requests with a body. The
+migrate function is the same package with `SettleDesk__Mode=Migrate`.
+
+**Consequences.** Nothing but CloudFront can call the Function URL. The extra header and
+the hash are untested against real CloudFront until the first deploy; the smoke tests in
+`deploy.yml` cover login and one POST. The production support lab is local only, so its
+page does not work in the cloud deployment.
+
+## ADR-0055: Terraform state is local by default; the deploy workflow adds an S3 backend
+
+**Context.** The build prompt asks for local state unless Jorge asks for remote state. A
+GitHub Actions runner has no disk that survives a run, so a deploy from CI with local state
+would forget everything it created.
+
+**Decision.** `infra/aws` has no backend block, so `terraform plan` on a laptop and in
+`ci.yml` uses local state. `deploy.yml` writes `backend_override.tf` (git-ignored) at run
+time. It points at the S3 bucket that `infra/aws/bootstrap-oidc` creates, with key
+`<name_prefix>/terraform.tfstate` and S3 native locking (`use_lockfile = true`), so there
+is no DynamoDB lock table. The bootstrap itself keeps local state: it is applied once, by
+hand, by the account owner.
+
+**Consequences.** Nothing remote exists until Jorge runs the bootstrap. A manual apply
+from a laptop and a deploy from the workflow would use different states; the README says
+to pick one. The state bucket is versioned, encrypted, private and refuses plain HTTP.
+
+## ADR-0056: The plan in CI is offline, and a script scans it for forbidden resources
+
+**Context.** `ci.yml` must show `fmt`, `validate` and `plan` on every PR, but the
+repository holds no AWS credentials and a PR must not be able to assume the deploy role.
+
+**Decision.** The root module has a variable `offline_plan`. When it is true the provider
+skips credential validation, the account id lookup and the Region check, and no data
+source calls AWS, so `terraform plan` runs with dummy credentials and reads nothing.
+`scripts/check-plan.sh` reads `terraform show -json` and fails when the plan holds a load
+balancer, NAT gateway, VPC, EC2, RDS, ECS, EKS or another always-on billable resource
+type. It also prints the count of every type. `deploy.yml` runs the same scan on the real
+plan before `apply`.
+
+**Consequences.** The offline plan proves that the configuration is consistent and what
+it would create. It does not prove that AWS accepts every argument: that is known only
+after the first apply. The lambda zips must exist for a plan, so the `terraform` job
+downloads the artifact of the `lambda-packages` job.
+
+## ADR-0057: Cost guards: nine alarms, reserved concurrency of 2, one budget
+
+**Context.** The cloud deployment must stay close to zero cost when idle and must not be
+able to run away.
+
+**Decision.** By default the stack has nine CloudWatch alarms (two DLQ depth, five
+function errors, reconciliation executions failed, API 5xx), which is inside the ten free
+alarm metrics; `extra_alarms = true` adds five more (queue age, worker throttles). The
+three workers get `worker_reserved_concurrency` (default 2, which is also the maximum
+concurrency of each SQS event source mapping); `-1` turns the reservation off, for a new
+account whose concurrency quota is too low to reserve anything. One AWS Budget of USD 5 a
+month mails at 80 % actual and 100 % forecast. Log groups keep 7 days. Secrets are
+SecureString parameters under the AWS managed key, written with the write-only argument
+`value_wo` from ephemeral random values, so they are in neither the plan nor the state.
+
+**Consequences.** `docs/cost.md` lists what each service costs idle and under the demo
+load. The prices there come from the public price lists and are not confirmed by a bill.
+The EMF custom metrics of the workers may exceed the ten free custom metrics; cost.md
+says how much that is.
+
+## ADR-0058: The deploy role is limited by resource name, not by a permissions boundary
+
+**Context.** Terraform has to create the Lambda roles, so the deploy role needs
+`iam:CreateRole` and `iam:PassRole`. A permissions boundary would cap what those roles
+can ever do.
+
+**Decision.** The deploy role can be assumed only by the `production` environment of
+`JorgeHCamara/SettleDesk` through GitHub OIDC (`sub` and `aud` are both checked, and no
+access key exists). Its policies are limited to resources whose name starts with the
+prefix wherever the service supports that, and each statement that cannot be limited says
+why. It has no permissions boundary.
+
+**Consequences.** Someone who can change `deploy.yml` on a branch still needs the
+environment approval to run it. Inside an approved run, the role could create a
+`settledesk-*` role with broader rights than the modules define. A boundary is the next
+step if the project gets more than one maintainer.
+
+## ADR-0059: What `ci.yml` runs, and what "lint" means here
+
+**Context.** Jorge asked for `dotnet build`/`test`, `ng build`/`test`, the Lambda package
+builds and `terraform fmt -check`/`validate` on the PR.
+
+**Decision.** Five jobs: `dotnet` (build with warnings as errors, then every test project;
+LocalStack 4.4.0 runs as a service container for S3, SQS and DynamoDB, and Testcontainers
+starts SQL Server and PostgreSQL), `web` (`ng build`, `ng test`), `lambda-packages` (the
+four zips, checked for their entry assembly, uploaded as an artifact), `terraform` (fmt,
+validate, offline plan, plan scan, and fmt/validate of `bootstrap-oidc`) and `hygiene`
+(gitleaks over the full history, `docker compose config`, `sh -n` on every script, the
+state machine definition parses). There is no separate linter: the analyzers with
+warnings as errors and strict TypeScript are the lint. Every action is pinned to a
+verified release tag.
+
+**Consequences.** Playwright and the lab drills are not in CI: they need the whole compose
+stack with the pinned LocalStack image and Lambda, which needs a LocalStack token. They
+stay manual checks recorded in `docs/PROGRESS.md`.
+
+## ADR-0060: The ops-exporter publishes the latest reconciliation report as gauges
+
+**Context.** The reconcile worker counts runs, but a counter cannot say how many leftovers
+the latest report has or how long ago it ran.
+
+**Decision.** The ops-exporter reads the newest report through
+`IReconciliationReportStore` on every collection and publishes
+`settledesk_reconciliation_leftovers`, `settledesk_reconciliation_last_run_age_seconds`
+and `settledesk_reconciliation_last_run_failed`. The reconciliation dashboard shows them
+next to the run counter.
+
+**Consequences.** The gauges are absent until the first report exists. No alert rule uses
+them yet.
+
+## ADR-0061: `LAMBDA_RUNTIME` in the bootstrap and a pipeline timeout in the Playwright test
+
+**Context.** The pinned LocalStack image needs a token that this machine does not have.
+LocalStack 4.4.0 runs without one but does not know the `dotnet10` runtime, so until now
+`bootstrap.sh` stopped at the first function and the functions ran in stand-in containers.
+The Playwright test waited a fixed 150 s for the pipeline, which a cold function start on
+a slow machine exceeds.
+
+**Decision.** `bootstrap.sh` reads `LAMBDA_RUNTIME` (default `dotnet10`). With LocalStack
+4.4.0, `LAMBDA_RUNTIME=dotnet8` and `LAMBDA_RUNTIME_IMAGE_MAPPING` pointing `dotnet8` at
+`public.ecr.aws/lambda/dotnet:10` let the whole script run and deploy the real zips. The
+compose file does not set either; they belong in a local override file. The Playwright
+test reads `SETTLEDESK_PIPELINE_TIMEOUT_MS` (default 150000).
+
+**Consequences.** The committed defaults are unchanged. The checks of Phase 6 ran the
+committed compose file and bootstrap as a whole for the first time, but still not on the
+pinned image.

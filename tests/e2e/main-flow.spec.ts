@@ -12,6 +12,10 @@ async function signIn(page: Page, email: string): Promise<void> {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
+// How long the upload page may wait for the three documents. Cold Lambda starts on a slow
+// machine need more than the default.
+const PIPELINE_TIMEOUT = Number(process.env.SETTLEDESK_PIPELINE_TIMEOUT_MS ?? 150_000);
+
 async function signOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to SettleDesk' })).toBeVisible();
@@ -32,7 +36,7 @@ test('coffee shipment CTR-1042 from upload to released invoice', async ({ page }
     await page.getByRole('button', { name: 'Upload 3 documents' }).click();
 
     // The page polls on its own until the pipeline has read all three.
-    await expect(page.getByText('Every document has been processed.')).toBeVisible({ timeout: 150_000 });
+    await expect(page.getByText('Every document has been processed.')).toBeVisible({ timeout: PIPELINE_TIMEOUT });
     await expect(page.locator('.upload__document').filter({ hasText: 'Completed' })).toHaveCount(3);
     await expect(page.locator('.upload__document').filter({ hasText: 'commercial-invoice-INV-8841.pdf' })).toContainText(
       'CAD 48,250.00',

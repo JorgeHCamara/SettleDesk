@@ -4,8 +4,8 @@
 #
 # Creates: the documents bucket, ingest-queue and match-queue with their dead-letter
 # queues, the DynamoDB tables, the extract and match Lambdas with their SQS event source
-# mappings, and the S3 notification that sends incoming/ uploads to ingest-queue.
-# The state machine and the schedule are added in later phases.
+# mappings, the S3 notification that sends incoming/ uploads to ingest-queue, the reconcile
+# Lambda, the reconciliation state machine and the nightly schedule that starts it.
 set -eu
 
 BUCKET="${DOCUMENTS_BUCKET:-settledesk-documents}"
@@ -17,12 +17,24 @@ LAB_TABLE="${LAB_TABLE:-settledesk-lab}"
 LAB_ENABLED="${LAB_ENABLED:-false}"
 MAX_RECEIVE_COUNT="${MAX_RECEIVE_COUNT:-3}"
 LAMBDA_TIMEOUT_SECONDS="${LAMBDA_TIMEOUT_SECONDS:-10}"
+# The managed runtime of every function. Only an emulator that does not know dotnet10 yet
+# needs another value (it then has to map that runtime to a .NET 10 image itself).
+LAMBDA_RUNTIME="${LAMBDA_RUNTIME:-dotnet10}"
 # The match Lambda opens a database connection on a cold start, so it gets longer.
 MATCH_LAMBDA_TIMEOUT_SECONDS="${MATCH_LAMBDA_TIMEOUT_SECONDS:-30}"
 EXTRACT_FUNCTION="${EXTRACT_FUNCTION:-settledesk-extract}"
 EXTRACT_PACKAGE="${EXTRACT_PACKAGE:-/lambda/extract.zip}"
 MATCH_FUNCTION="${MATCH_FUNCTION:-settledesk-match}"
 MATCH_PACKAGE="${MATCH_PACKAGE:-/lambda/match.zip}"
+RECONCILE_FUNCTION="${RECONCILE_FUNCTION:-settledesk-reconcile}"
+RECONCILE_PACKAGE="${RECONCILE_PACKAGE:-/lambda/reconcile.zip}"
+# The reconcile Lambda reads every table and scans the ledger.
+RECONCILE_LAMBDA_TIMEOUT_SECONDS="${RECONCILE_LAMBDA_TIMEOUT_SECONDS:-120}"
+RECONCILE_STATE_MACHINE="${RECONCILE_STATE_MACHINE:-settledesk-reconcile}"
+RECONCILE_DEFINITION="${RECONCILE_DEFINITION:-/bootstrap/reconcile.asl.json}"
+RECONCILE_SCHEDULE="${RECONCILE_SCHEDULE:-settledesk-nightly-reconcile}"
+# 06:00 UTC every day: after midnight in every Canadian time zone.
+RECONCILE_SCHEDULE_EXPRESSION="${RECONCILE_SCHEDULE_EXPRESSION:-cron(0 6 * * ? *)}"
 EXTRACTION_PROVIDER="${EXTRACTION_PROVIDER:-Deterministic}"
 ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
 ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-claude-haiku-5-5}"
@@ -124,7 +136,7 @@ ensure_function() {
     log "updated function $1"
   else
     aws lambda create-function --function-name "$1" \
-      --runtime dotnet10 --architectures x86_64 --handler "$2" \
+      --runtime "$LAMBDA_RUNTIME" --architectures x86_64 --handler "$2" \
       --zip-file "fileb://$3" \
       --role "$LAMBDA_ROLE" --timeout "$4" --memory-size 512 \
       --environment "file://$5" >/dev/null
@@ -198,9 +210,65 @@ JSON
 ensure_function "$MATCH_FUNCTION" "SettleDesk.Workers.Match::SettleDesk.Workers.Match.Function::HandleAsync" \
   "$MATCH_PACKAGE" "$MATCH_LAMBDA_TIMEOUT_SECONDS" /tmp/match-environment.json
 ensure_mapping "$MATCH_FUNCTION" "$MATCH_QUEUE_ARN" match-queue
-rm -f /tmp/extract-environment.json /tmp/match-environment.json
 
-# 6. Every object created under incoming/ sends a message to ingest-queue. Set last, so the
+# 6. Reconcile Lambda: the task of the reconciliation state machine. No queue drives it.
+cat > /tmp/reconcile-environment.json <<JSON
+{
+  "Variables": {
+    "Aws__DocumentsBucket": $(json_string "$BUCKET"),
+    "Aws__LedgerTable": $(json_string "$LEDGER_TABLE"),
+    "Aws__IdempotencyTable": $(json_string "$IDEMPOTENCY_TABLE"),
+    "Database__Provider": $(json_string "$DATABASE_PROVIDER"),
+    "Database__ConnectionString": $(json_string "$DATABASE_CONNECTION_STRING"),
+    "Metrics__Provider": "${METRICS_PROVIDER}",
+    "Metrics__OtlpEndpoint": $(json_string "$METRICS_OTLP_ENDPOINT"),
+    "Tracing__OtlpEndpoint": $(json_string "$TRACING_OTLP_ENDPOINT")
+  }
+}
+JSON
+ensure_function "$RECONCILE_FUNCTION" "SettleDesk.Workers.Reconcile::SettleDesk.Workers.Reconcile.Function::HandleAsync" \
+  "$RECONCILE_PACKAGE" "$RECONCILE_LAMBDA_TIMEOUT_SECONDS" /tmp/reconcile-environment.json
+rm -f /tmp/extract-environment.json /tmp/match-environment.json /tmp/reconcile-environment.json
+
+# 7. The state machine: reconcile, then report; retry, and record a failure before failing.
+#    The definition is the file Terraform deploys, with the function ARN filled in.
+RECONCILE_FUNCTION_ARN=$(aws lambda get-function --function-name "$RECONCILE_FUNCTION" \
+  --query 'Configuration.FunctionArn' --output text)
+sed "s|\${reconcile_function_arn}|${RECONCILE_FUNCTION_ARN}|g" "$RECONCILE_DEFINITION" > /tmp/reconcile.asl.json
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+STATE_MACHINE_ARN="arn:aws:states:${AWS_DEFAULT_REGION}:${ACCOUNT_ID}:stateMachine:${RECONCILE_STATE_MACHINE}"
+if aws stepfunctions describe-state-machine --state-machine-arn "$STATE_MACHINE_ARN" >/dev/null 2>&1; then
+  aws stepfunctions update-state-machine --state-machine-arn "$STATE_MACHINE_ARN" \
+    --definition file:///tmp/reconcile.asl.json >/dev/null
+  log "updated state machine $RECONCILE_STATE_MACHINE"
+else
+  aws stepfunctions create-state-machine --name "$RECONCILE_STATE_MACHINE" \
+    --definition file:///tmp/reconcile.asl.json --role-arn "$LAMBDA_ROLE" >/dev/null
+  log "created state machine $RECONCILE_STATE_MACHINE"
+fi
+
+# 8. EventBridge Scheduler starts the state machine every night. The execution name is
+#    generated, so each night is its own run.
+cat > /tmp/schedule-target.json <<JSON
+{
+  "Arn": "${STATE_MACHINE_ARN}",
+  "RoleArn": "${LAMBDA_ROLE}",
+  "Input": "{}"
+}
+JSON
+if aws scheduler get-schedule --name "$RECONCILE_SCHEDULE" >/dev/null 2>&1; then
+  aws scheduler update-schedule --name "$RECONCILE_SCHEDULE" \
+    --schedule-expression "$RECONCILE_SCHEDULE_EXPRESSION" --schedule-expression-timezone UTC \
+    --flexible-time-window Mode=OFF --target file:///tmp/schedule-target.json >/dev/null
+  log "updated schedule $RECONCILE_SCHEDULE ($RECONCILE_SCHEDULE_EXPRESSION)"
+else
+  aws scheduler create-schedule --name "$RECONCILE_SCHEDULE" \
+    --schedule-expression "$RECONCILE_SCHEDULE_EXPRESSION" --schedule-expression-timezone UTC \
+    --flexible-time-window Mode=OFF --target file:///tmp/schedule-target.json >/dev/null
+  log "created schedule $RECONCILE_SCHEDULE ($RECONCILE_SCHEDULE_EXPRESSION)"
+fi
+
+# 9. Every object created under incoming/ sends a message to ingest-queue. Set last, so the
 #    first upload already has a consumer. (On AWS the queue also needs a policy that lets S3
 #    send to it; LocalStack does not check it. The Terraform in Phase 6 adds that policy.)
 cat > /tmp/notification.json <<JSON

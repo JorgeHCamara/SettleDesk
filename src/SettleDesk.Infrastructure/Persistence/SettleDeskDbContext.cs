@@ -3,6 +3,7 @@ using SettleDesk.Domain.Contracts;
 using SettleDesk.Domain.Counterparties;
 using SettleDesk.Domain.Deliveries;
 using SettleDesk.Domain.Documents;
+using SettleDesk.Domain.Reconciliation;
 using SettleDesk.Domain.Settlement;
 using SettleDesk.Domain.Users;
 
@@ -29,6 +30,8 @@ public sealed class SettleDeskDbContext(DbContextOptions<SettleDeskDbContext> op
     public DbSet<SettlementLine> SettlementLines => Set<SettlementLine>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    public DbSet<ReconciliationReport> ReconciliationReports => Set<ReconciliationReport>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

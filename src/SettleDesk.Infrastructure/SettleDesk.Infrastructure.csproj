@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Amazon.AuroraDsql.EntityFrameworkCore" />
     <PackageReference Include="Anthropic" />
     <PackageReference Include="AWSSDK.DynamoDBv2" />
     <PackageReference Include="AWSSDK.Lambda" />
     <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="AWSSDK.SimpleSystemsManagement" />
     <PackageReference Include="AWSSDK.SQS" />
+    <PackageReference Include="AWSSDK.StepFunctions" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="OpenTelemetry" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" />
@@ -15,6 +19,11 @@
   <ItemGroup>
     <!-- The Claude extractor's prompts are files, so they can be read and changed without touching code. -->
     <EmbeddedResource Include="Extraction\Prompts\*.md" />
+    <!-- The PostgreSQL and Aurora DSQL migration set: plain SQL, applied by PostgresSchemaMigrator. -->
+    <EmbeddedResource Include="Persistence\Migrations\Postgres\*.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SettleDesk.Integration.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SettleDesk.Application\SettleDesk.Application.csproj" />

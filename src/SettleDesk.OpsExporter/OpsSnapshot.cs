@@ -1,4 +1,5 @@
 using SettleDesk.Application.Operations;
+using SettleDesk.Contracts.Reconciliation;
 
 namespace SettleDesk.OpsExporter;
 
@@ -7,10 +8,11 @@ public sealed record OpsSnapshot(
     IReadOnlyList<QueueDepth> Queues,
     LedgerStatistics? Ledger,
     SettlementStatistics? Settlement,
+    ReconciliationReportSummaryDto? LastReconciliation,
     DateTimeOffset? LastSuccess,
     bool LastCollectionSucceeded)
 {
-    public static readonly OpsSnapshot Empty = new([], null, null, null, false);
+    public static readonly OpsSnapshot Empty = new([], null, null, null, null, false);
 }
 
 /// <summary>Holds the current <see cref="OpsSnapshot"/>.</summary>

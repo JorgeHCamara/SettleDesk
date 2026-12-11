@@ -1,4 +1,5 @@
 using SettleDesk.Application.Operations;
+using SettleDesk.Application.Reconciliation;
 
 namespace SettleDesk.OpsExporter;
 
@@ -33,7 +34,8 @@ public sealed partial class OpsCollector(
             var queues = await scope.ServiceProvider.GetRequiredService<IQueueStatistics>().GetAsync(cancellationToken);
             var ledger = await scope.ServiceProvider.GetRequiredService<ILedgerStatistics>().GetAsync(cancellationToken);
             var settlement = await scope.ServiceProvider.GetRequiredService<ISettlementStatistics>().GetAsync(cancellationToken);
-            state.Current = new OpsSnapshot(queues, ledger, settlement, timeProvider.GetUtcNow(), true);
+            var reports = await scope.ServiceProvider.GetRequiredService<IReconciliationReportStore>().ListAsync(1, cancellationToken);
+            state.Current = new OpsSnapshot(queues, ledger, settlement, reports.FirstOrDefault(), timeProvider.GetUtcNow(), true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

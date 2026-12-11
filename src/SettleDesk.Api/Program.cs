@@ -12,11 +12,21 @@ using SettleDesk.Api.Endpoints;
 using SettleDesk.Application;
 using SettleDesk.Application.Auth;
 using SettleDesk.Application.Observability;
+using Amazon.Lambda.AspNetCoreServer.Hosting;
 using SettleDesk.Infrastructure;
+using SettleDesk.Infrastructure.Configuration;
 using SettleDesk.Infrastructure.Persistence;
 using SettleDesk.Infrastructure.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Deployed hosts read their secrets from SSM Parameter Store (Secrets:SsmPrefix). Locally the
+// prefix is empty and nothing is read.
+builder.Configuration.AddInMemoryCollection(await SsmSecrets.LoadAsync(builder.Configuration));
+
+// In AWS the API is a Lambda function behind a function URL. Outside Lambda this line does
+// nothing and Kestrel serves the same application.
+builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 
 builder.Services.AddSerilog((services, logger) => logger
     .ReadFrom.Configuration(builder.Configuration)
@@ -49,6 +59,23 @@ builder.Services
             ClockSkew = TimeSpan.FromSeconds(30),
             RoleClaimType = AuthConstants.RoleClaim,
             NameClaimType = "name",
+        };
+
+        // Behind CloudFront with Origin Access Control the Authorization header carries
+        // CloudFront's own signature for the function URL, so the web app also sends the
+        // token in X-SettleDesk-Authorization. When that header is there, it is the token.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var alternate = context.Request.Headers[AuthConstants.AlternateAuthorizationHeader].ToString();
+                if (alternate.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Token = alternate["Bearer ".Length..].Trim();
+                }
+
+                return Task.CompletedTask;
+            },
         };
     });
 
@@ -88,6 +115,14 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<SettleDeskDbContext>("database", tags: [HealthEndpoints.ReadyTag]);
 
 var app = builder.Build();
+
+if (DatabaseCommand.IsMigrateFunction(app.Configuration))
+{
+    // The migrate function in AWS: the same package as the API, started with
+    // SettleDesk:Mode = Migrate. Each invocation migrates and seeds, and answers what it did.
+    await DatabaseCommand.RunAsLambdaAsync(app.Services, app.Configuration);
+    return;
+}
 
 if (args.Contains(DatabaseCommand.MigrateArgument))
 {
@@ -130,5 +165,6 @@ api.MapTradeEndpoints();
 api.MapSubmissionEndpoints();
 api.MapSettlementEndpoints();
 api.MapAdminEndpoints();
+api.MapReconciliationEndpoints();
 
 app.Run();

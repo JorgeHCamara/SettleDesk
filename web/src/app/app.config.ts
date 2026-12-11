@@ -3,12 +3,14 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth.interceptor';
+import { payloadHashInterceptor } from './core/payload-hash.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     // Route and query parameters arrive as component inputs.
     provideRouter(routes, withComponentInputBinding()),
-    provideHttpClient(withInterceptors([authInterceptor])),
+    // The payload hash comes last: it hashes the body exactly as it leaves.
+    provideHttpClient(withInterceptors([authInterceptor, payloadHashInterceptor])),
   ],
 };

@@ -1,0 +1,33 @@
+{
+  "Comment": "SettleDesk nightly reconciliation: reconcile, then report. A failure is recorded on the report before the execution fails.",
+  "StartAt": "Reconcile",
+  "States": {
+    "Reconcile": {
+      "Type": "Task",
+      "Resource": "${reconcile_function_arn}",
+      "Parameters": { "action": "reconcile", "runId.$": "$$.Execution.Name" },
+      "ResultPath": "$.reconcile",
+      "Retry": [ { "ErrorEquals": ["States.TaskFailed", "Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 5, "MaxAttempts": 2, "BackoffRate": 2.0 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "RecordFailure" } ],
+      "Next": "Report"
+    },
+    "Report": {
+      "Type": "Task",
+      "Resource": "${reconcile_function_arn}",
+      "Parameters": { "action": "report", "runId.$": "$$.Execution.Name" },
+      "ResultPath": "$.report",
+      "Retry": [ { "ErrorEquals": ["States.TaskFailed", "Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 5, "MaxAttempts": 2, "BackoffRate": 2.0 } ],
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "RecordFailure" } ],
+      "End": true
+    },
+    "RecordFailure": {
+      "Type": "Task",
+      "Resource": "${reconcile_function_arn}",
+      "Parameters": { "action": "fail", "runId.$": "$$.Execution.Name", "error.$": "$.error.Error", "cause.$": "$.error.Cause" },
+      "ResultPath": "$.failure",
+      "Retry": [ { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "MaxAttempts": 2, "BackoffRate": 2.0 } ],
+      "Next": "Failed"
+    },
+    "Failed": { "Type": "Fail", "Error": "ReconciliationFailed", "Cause": "The reconciliation run failed. The report holds the reason." }
+  }
+}

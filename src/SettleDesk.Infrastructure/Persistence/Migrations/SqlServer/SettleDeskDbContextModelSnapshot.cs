@@ -224,6 +224,63 @@ namespace SettleDesk.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("submissions", (string)null);
                 });
 
+            modelBuilder.Entity("SettleDesk.Domain.Reconciliation.ReconciliationReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ComparedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("DeliveriesChecked")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DocumentsChecked")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("InvoicesChecked")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LeftoverCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Leftovers")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RunId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("SettlementLinesChecked")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("StartedAt");
+
+                    b.ToTable("reconciliation_reports", (string)null);
+                });
+
             modelBuilder.Entity("SettleDesk.Domain.Settlement.AuditEntry", b =>
                 {
                     b.Property<Guid>("Id")

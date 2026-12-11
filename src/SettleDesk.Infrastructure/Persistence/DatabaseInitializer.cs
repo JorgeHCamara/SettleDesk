@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SettleDesk.Application.Auth;
+using SettleDesk.Infrastructure.Persistence.Postgres;
 using SettleDesk.Infrastructure.Persistence.Seed;
 
 namespace SettleDesk.Infrastructure.Persistence;
@@ -8,12 +9,25 @@ namespace SettleDesk.Infrastructure.Persistence;
 /// <summary>Applies migrations and loads the demo data. Safe to run more than once.</summary>
 public sealed class DatabaseInitializer(
     SettleDeskDbContext db,
+    DatabaseOptions options,
     IPasswordHasher passwordHasher,
+    ILoggerFactory loggerFactory,
     ILogger<DatabaseInitializer> logger)
 {
+    /// <summary>
+    /// SQL Server: the EF Core migrations. PostgreSQL and Aurora DSQL: the hand-written set,
+    /// one statement per transaction (ADR-0048).
+    /// </summary>
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        logger.LogInformation("Applying database migrations");
+        logger.LogInformation("Applying database migrations for {Provider}", options.Provider);
+        if (options.Provider == DatabaseProvider.Postgres)
+        {
+            var migrator = new PostgresSchemaMigrator(db, options, loggerFactory.CreateLogger<PostgresSchemaMigrator>());
+            await migrator.MigrateAsync(cancellationToken);
+            return;
+        }
+
         await db.Database.MigrateAsync(cancellationToken);
     }
 

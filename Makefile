@@ -5,6 +5,7 @@ DOTNET_IMAGE   := mcr.microsoft.com/dotnet/sdk:10.0.405
 NODE_IMAGE     := node:24.23.0-bookworm-slim
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.2-noble
 GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1
+TERRAFORM_IMAGE := hashicorp/terraform:1.17.3
 DOCKER_RUN     := MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/work" -w /work
 # Integration tests start SQL Server through Testcontainers, so the SDK container gets the
 # Docker socket and a NuGet cache volume.
@@ -15,7 +16,8 @@ DOTNET_RUN     := $(DOCKER_RUN) -v settledesk-nuget:/root/.nuget/packages -v /va
         build-docker test-docker web-build-docker web-test-docker verify \
         up down reset ps logs coverage e2e e2e-docker \
         lab-status lab-poison lab-dlq-fill lab-timeout lab-timeout-off lab-slow-sql lab-slow-sql-off \
-        lab-backlog lab-backlog-off lab-duplicate lab-bad-deploy lab-bad-deploy-off lab-redrive lab-reset
+        lab-backlog lab-backlog-off lab-duplicate lab-bad-deploy lab-bad-deploy-off lab-redrive lab-reset \
+        reconcile-run package-lambdas package-lambdas-docker tf-fmt tf-validate tf-plan
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -88,6 +90,30 @@ e2e: ## Playwright main flow against the running stack; needs a fresh database (
 
 e2e-docker: ## The same in the pinned Playwright container (browsers included)
 	$(DOCKER_RUN) -w /work/tests/e2e --add-host host.docker.internal:host-gateway -e SETTLEDESK_URL=$(or $(SETTLEDESK_URL),http://host.docker.internal) $(PLAYWRIGHT_IMAGE) sh -c "npm ci && npx playwright test"
+
+reconcile-run: ## Start the reconciliation state machine now and list the reports (RUN=<id> repeats a run)
+	sh scripts/reconcile-run.sh $(RUN)
+
+package-lambdas: ## Build the four Lambda zips into artifacts/lambda (needs the .NET SDK)
+	sh scripts/package-lambdas.sh
+
+package-lambdas-docker: ## The same in the pinned SDK container
+	$(DOTNET_RUN) sh scripts/package-lambdas.sh
+
+# Terraform runs in a pinned container. fmt, validate and plan change nothing in AWS.
+# The plan is offline: dummy credentials, no account lookups, no state backend.
+# Terraform's working data lives in a Docker volume: on a Windows bind mount init can hang.
+TERRAFORM_RUN := $(DOCKER_RUN) -w /work/infra/aws -v sd-tfdata-aws:/tfdata -e TF_DATA_DIR=/tfdata -e AWS_ACCESS_KEY_ID=offline -e AWS_SECRET_ACCESS_KEY=offline -e AWS_EC2_METADATA_DISABLED=true $(TERRAFORM_IMAGE)
+
+tf-fmt: ## terraform fmt -check over infra/aws
+	$(TERRAFORM_RUN) fmt -check -recursive
+
+tf-validate: ## terraform init (no backend) and validate
+	$(TERRAFORM_RUN) init -backend=false -input=false
+	$(TERRAFORM_RUN) validate
+
+tf-plan: tf-validate ## Offline terraform plan (needs artifacts/lambda, see package-lambdas)
+	$(TERRAFORM_RUN) plan -input=false -lock=false -refresh=false -var offline_plan=true -var budget_email=ci@example.invalid
 
 # The production support lab (local stack only). Each target switches one practice failure on;
 # the runbook to follow is in docs/runbooks/. N=, SECONDS=, MS= and QUEUE= change the defaults.

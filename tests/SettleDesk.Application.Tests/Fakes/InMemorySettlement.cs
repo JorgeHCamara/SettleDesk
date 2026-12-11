@@ -121,6 +121,11 @@ public sealed class InMemorySettlementRepository : ISettlementRepository
 /// <summary>Counts settledesk_idempotency_rejections_total per stage while it is alive.</summary>
 public sealed class RejectionCounter : IDisposable
 {
+    // The meter is process wide and test collections run in parallel. A measurement is
+    // reported on the thread that records it, so the async flow tells whose it is: one made
+    // under another counter's flow belongs to that counter.
+    private static readonly AsyncLocal<RejectionCounter?> Owner = new();
+
     private readonly MeterListener _listener = new();
     private readonly ConcurrentDictionary<string, long> _counts = new();
 
@@ -135,6 +140,11 @@ public sealed class RejectionCounter : IDisposable
         };
         _listener.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
+            if (Owner.Value is { } owner && !ReferenceEquals(owner, this))
+            {
+                return;
+            }
+
             foreach (var tag in tags)
             {
                 if (tag.Key == "stage" && tag.Value is string stage)
@@ -144,6 +154,7 @@ public sealed class RejectionCounter : IDisposable
             }
         });
         _listener.Start();
+        Owner.Value = this;
     }
 
     public long Count(ProcessingStage stage) => _counts.GetValueOrDefault(stage.ToString());

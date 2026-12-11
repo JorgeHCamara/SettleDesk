@@ -6,6 +6,7 @@ using SettleDesk.Application.Lab;
 using SettleDesk.Application.Observability;
 using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
+using SettleDesk.Application.Reconciliation;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
 
@@ -40,6 +41,17 @@ public static class DependencyInjection
     {
         services.AddSingleton(options);
         services.AddScoped<ExtractDocumentHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// The nightly reconciliation, for the worker that runs it. The host also registers the
+    /// report store and the source of what a run compares.
+    /// </summary>
+    public static IServiceCollection AddReconciliation(this IServiceCollection services, Domain.Reconciliation.ReconciliationPolicy policy)
+    {
+        services.AddSingleton(policy);
+        services.AddScoped<ReconciliationRunner>();
         return services;
     }
 

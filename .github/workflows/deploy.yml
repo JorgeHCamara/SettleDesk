@@ -1,0 +1,159 @@
+# Deploys SettleDesk to AWS. Manual only, and the job waits for an approval:
+#   - it runs in the GitHub environment "production", which has a required reviewer;
+#   - it has no long-lived AWS key. It assumes the deploy role through OIDC, and that
+#     role trusts only this repository in this environment.
+# One-time setup (the role, the state bucket, the repository variables): infra/aws/README.md.
+# Never run before Jorge has approved a deploy.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEPLOY to apply Terraform to the AWS account
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+
+jobs:
+  deploy:
+    name: Package, apply, publish and smoke test
+    if: inputs.confirm == 'DEPLOY'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - name: The repository variables from the one-time setup are present
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          EMAIL: ${{ vars.BUDGET_EMAIL }}
+        run: |
+          test -n "$ROLE" || { echo "Set the repository variable AWS_DEPLOY_ROLE_ARN (infra/aws/README.md)"; exit 1; }
+          test -n "$BUCKET" || { echo "Set the repository variable TF_STATE_BUCKET (infra/aws/README.md)"; exit 1; }
+          test -n "$EMAIL" || { echo "Set the repository variable BUDGET_EMAIL (infra/aws/README.md)"; exit 1; }
+
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Lambda packages
+        run: sh scripts/package-lambdas.sh
+
+      - name: Angular bundle
+        working-directory: web
+        run: |
+          npm ci
+          npx ng build
+
+      - uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: settledesk-deploy-${{ github.run_id }}
+
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Remote state in the bucket the one-time setup created
+        working-directory: infra/aws
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'settledesk' }}
+        run: |
+          # The deploy role may only touch this key and its lock file.
+          cat > backend_override.tf <<HCL
+          terraform {
+            backend "s3" {
+              bucket       = "${BUCKET}"
+              key          = "${NAME_PREFIX}/terraform.tfstate"
+              region       = "${AWS_REGION}"
+              encrypt      = true
+              use_lockfile = true
+            }
+          }
+          HCL
+          terraform init -input=false
+
+      - name: Terraform apply
+        working-directory: infra/aws
+        env:
+          TF_VAR_budget_email: ${{ vars.BUDGET_EMAIL }}
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_VAR_name_prefix: ${{ vars.NAME_PREFIX || 'settledesk' }}
+          TF_VAR_extraction_provider: ${{ vars.EXTRACTION_PROVIDER || 'Deterministic' }}
+          TF_VAR_worker_reserved_concurrency: ${{ vars.WORKER_RESERVED_CONCURRENCY || '2' }}
+        run: |
+          terraform plan -input=false -out=tfplan
+          terraform show -json tfplan > tfplan.json
+          sh ../../scripts/check-plan.sh tfplan.json
+          terraform apply -input=false tfplan
+
+      - name: Read the outputs
+        id: tf
+        working-directory: infra/aws
+        run: |
+          {
+            echo "url=$(terraform output -raw cloudfront_url)"
+            echo "distribution=$(terraform output -raw cloudfront_distribution_id)"
+            echo "web_bucket=$(terraform output -raw web_bucket)"
+            echo "migrate=$(terraform output -raw migrate_function_name)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Migrate the database and seed the demo data
+        env:
+          FUNCTION: ${{ steps.tf.outputs.migrate }}
+        run: |
+          aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 300 \
+            --payload '{}' --cli-binary-format raw-in-base64-out /tmp/migrate.json > /tmp/migrate-meta.json
+          cat /tmp/migrate-meta.json
+          if grep -q FunctionError /tmp/migrate-meta.json; then cat /tmp/migrate.json; exit 1; fi
+
+      - name: Publish the web app
+        env:
+          BUCKET: ${{ steps.tf.outputs.web_bucket }}
+          DISTRIBUTION: ${{ steps.tf.outputs.distribution }}
+        run: |
+          # Hashed files can be cached for a year; index.html must always be fetched again.
+          aws s3 sync web/dist/web/browser "s3://$BUCKET" --delete \
+            --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp web/dist/web/browser/index.html "s3://$BUCKET/index.html" \
+            --cache-control "no-cache" --content-type "text/html; charset=utf-8"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/*" > /dev/null
+
+      - name: Smoke tests against CloudFront
+        env:
+          URL: ${{ steps.tf.outputs.url }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'settledesk' }}
+        run: |
+          # The demo users' password (invented data). Masked so it never shows in the log.
+          SMOKE_PASSWORD=$(aws ssm get-parameter --name "/${NAME_PREFIX}/seed-user-password" \
+            --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$SMOKE_PASSWORD"
+          export SMOKE_PASSWORD
+          sh scripts/smoke-test.sh "$URL"
+
+      - name: Where it is
+        env:
+          URL: ${{ steps.tf.outputs.url }}
+        run: echo "Deployed to $URL" >> "$GITHUB_STEP_SUMMARY"
