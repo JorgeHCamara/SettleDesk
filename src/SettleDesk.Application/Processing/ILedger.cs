@@ -20,6 +20,13 @@ public interface ILedger
     Task<IReadOnlyDictionary<Guid, LedgerItem>> GetManyAsync(IReadOnlyCollection<Guid> documentIds, CancellationToken cancellationToken);
 }
 
+/// <summary>Reads every ledger item. For the ops statistics and the nightly reconciliation, not for requests.</summary>
+public interface ILedgerScan
+{
+    /// <summary>Status, times and attempts of every document. The extraction result is not read.</summary>
+    Task<IReadOnlyList<LedgerItem>> ListAsync(CancellationToken cancellationToken);
+}
+
 public sealed record LedgerItem
 {
     public required Guid DocumentId { get; init; }

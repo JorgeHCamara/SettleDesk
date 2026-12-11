@@ -49,7 +49,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
     private static async Task InitializeDatabaseAsync(string connectionString)
     {
         await using var db = CreateContext(connectionString);
-        var initializer = new DatabaseInitializer(db, new Pbkdf2PasswordHasher(), NullLogger<DatabaseInitializer>.Instance);
+        var initializer = new DatabaseInitializer(
+            db,
+            new DatabaseOptions(DatabaseProvider.SqlServer, connectionString, DsqlEndpoint: null),
+            new Pbkdf2PasswordHasher(),
+            NullLoggerFactory.Instance,
+            NullLogger<DatabaseInitializer>.Instance);
         await initializer.MigrateAsync(CancellationToken.None);
         await initializer.SeedAsync(SeedPassword, CancellationToken.None);
     }

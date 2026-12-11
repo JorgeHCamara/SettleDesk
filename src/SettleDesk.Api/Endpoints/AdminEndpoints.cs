@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.IdentityModel.JsonWebTokens;
 using SettleDesk.Application.Operations;
+using SettleDesk.Application.Reconciliation;
 using SettleDesk.Contracts.Operations;
+using SettleDesk.Contracts.Reconciliation;
 using SettleDesk.Domain.Users;
 
 namespace SettleDesk.Api.Endpoints;
@@ -66,7 +68,37 @@ internal static class AdminEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        admin.MapPost("/reconciliation/run", RunReconciliationAsync)
+            .WithName("RunReconciliation")
+            .WithSummary("Starts the reconciliation state machine now. Needs an Idempotency-Key header; a key starts one run.")
+            .Produces<ReconciliationRunResultDto>(StatusCodes.Status202Accepted)
+            .Produces<ReconciliationRunResultDto>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         return api;
+    }
+
+    private static async Task<IResult> RunReconciliationAsync(
+        HttpRequest http, IReconciliationTrigger trigger, CancellationToken ct)
+    {
+        if (!TryReadKey(http, out var runId))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [IdempotencyKeyHeader] = [KeyRequired] });
+        }
+
+        try
+        {
+            var result = await trigger.StartAsync(runId, ct);
+            return result.AlreadyRun ? Results.Ok(result) : Results.Accepted(value: result);
+        }
+        catch (ReconciliationNotConfiguredException exception)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Reconciliation is not set up here",
+                detail: exception.Message);
+        }
     }
 
     private static async Task<IResult> RerunAsync(
@@ -105,7 +137,7 @@ internal static class AdminEndpoints
             : Results.Ok(await actions.RedriveAsync(parsed, runId, Actor(user), ct));
     }
 
-    private const string KeyRequired = "Send an Idempotency-Key header holding a new GUID for each redrive or rerun. The same key again does nothing.";
+    private const string KeyRequired = "Send an Idempotency-Key header holding a new GUID for each redrive, rerun or reconciliation run. The same key again does nothing.";
 
     private static bool TryReadKey(HttpRequest request, out Guid key) =>
         Guid.TryParse(request.Headers[IdempotencyKeyHeader].ToString(), out key) && key != Guid.Empty;

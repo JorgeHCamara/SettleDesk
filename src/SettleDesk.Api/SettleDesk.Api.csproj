@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" />
+    <PackageReference Include="Amazon.Lambda.RuntimeSupport" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
@@ -19,4 +21,12 @@
     <ProjectReference Include="..\SettleDesk.Infrastructure\SettleDesk.Infrastructure.csproj" />
     <ProjectReference Include="..\SettleDesk.Contracts\SettleDesk.Contracts.csproj" />
   </ItemGroup>
+  <!-- dotnet msbuild -t:PackageLambda -p:Configuration=Release -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false
+       -p:LambdaPackagePath=artifacts/lambda/api.zip publishes for the Lambda runtime and zips the output.
+       The same zip is the API function (handler SettleDesk.Api) and the migrate function. -->
+  <Target Name="PackageLambda" DependsOnTargets="Publish">
+    <Error Condition="'$(LambdaPackagePath)' == ''" Text="Set LambdaPackagePath to the zip file to write." />
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(LambdaPackagePath)'))" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(LambdaPackagePath)" Overwrite="true" />
+  </Target>
 </Project>

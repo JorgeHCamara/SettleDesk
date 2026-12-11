@@ -226,3 +226,50 @@ export interface LabAction {
 }
 
 export type LabFailure = 'poison' | 'timeout' | 'slow-sql' | 'backlog' | 'duplicate' | 'bad-deploy';
+
+export type ReconciliationStatus = 'Running' | 'Completed' | 'Failed';
+
+/** One reconciliation run: what it checked and how many items it could not account for. */
+export interface ReconciliationReport {
+  id: string;
+  runId: string;
+  status: ReconciliationStatus;
+  startedAt: string;
+  completedAt: string | null;
+  invoicesChecked: number;
+  deliveriesChecked: number;
+  settlementLinesChecked: number;
+  documentsChecked: number;
+  leftoverCount: number;
+  failureReason: string | null;
+}
+
+export type LeftoverKind =
+  | 'HeldInvoice'
+  | 'UnreleasedInvoice'
+  | 'ReleasedWithoutSettlementLine'
+  | 'SettlementLineMismatch'
+  | 'OrphanSettlementLine'
+  | 'DeliveredNotInvoiced'
+  | 'DeliveryOverdue'
+  | 'StuckDocument';
+
+/** One item a reconciliation run could not account for. kind is a LeftoverKind; a newer API may send others. */
+export interface ReconciliationLeftover {
+  kind: string;
+  entityType: string;
+  entityId: string;
+  reference: string;
+  detail: string;
+}
+
+export interface ReconciliationReportDetail extends ReconciliationReport {
+  leftovers: ReconciliationLeftover[];
+}
+
+/** The answer to "run reconciliation now". alreadyRun: this key had started a run before, nothing new was started. */
+export interface ReconciliationRunResult {
+  runId: string;
+  executionArn: string | null;
+  alreadyRun: boolean;
+}

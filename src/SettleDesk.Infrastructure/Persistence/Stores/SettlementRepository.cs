@@ -1,4 +1,3 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Domain.Contracts;
@@ -52,7 +51,7 @@ internal sealed class SettlementRepository(SettleDeskDbContext db) : ISettlement
             await db.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        catch (DbUpdateException exception) when (DbErrors.IsUniqueViolation(exception))
         {
             db.ChangeTracker.Clear();
             return false;
@@ -64,9 +63,4 @@ internal sealed class SettlementRepository(SettleDeskDbContext db) : ISettlement
     public void Add(SettlementLine line) => db.SettlementLines.Add(line);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
-
-    // SQL Server: 2601 is a duplicate key in a unique index, 2627 a unique constraint.
-    // The Postgres provider (Phase 6) adds SQLSTATE 23505 here.
-    private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: 2601 or 2627 };
 }

@@ -1,0 +1,157 @@
+<section class="reconciliation" aria-labelledby="reconciliation-heading">
+  <div class="reconciliation__heading-row">
+    <h1 id="reconciliation-heading">Reconciliation reports</h1>
+    <span class="reconciliation__actions">
+      @if (isOperator()) {
+        <button matButton="filled" type="button" [disabled]="busy()" (click)="run()">Run reconciliation now</button>
+      }
+      <button matButton="outlined" type="button" [disabled]="busy()" (click)="load()">Refresh</button>
+    </span>
+  </div>
+  <p>Each run compares invoices, deliveries, settlement lines and documents. What does not agree is a leftover.</p>
+  <p class="reconciliation__status" role="status" aria-live="polite">{{ announcement() }}</p>
+  @if (actionError(); as message) {
+    <p class="reconciliation__error" role="alert">{{ message }}</p>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading reconciliation reports" />
+    }
+    @case ('error') {
+      <div class="reconciliation__message" role="alert">
+        <p>The reconciliation reports could not be loaded.</p>
+        <button matButton="outlined" type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (reports().length === 0) {
+        <p class="reconciliation__message">No reconciliation has run yet.</p>
+      } @else {
+        <div class="reconciliation__scroll">
+          <table class="reconciliation__table">
+            <caption>
+              Runs, newest first
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Started (UTC)</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="numeric">Invoices</th>
+                <th scope="col" class="numeric">Deliveries</th>
+                <th scope="col" class="numeric">Settlement lines</th>
+                <th scope="col" class="numeric">Documents</th>
+                <th scope="col" class="numeric">Leftovers</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (report of reports(); track report.id) {
+                <tr
+                  [class.reconciliation__row--selected]="report.id === selectedId()"
+                  [class.reconciliation__row--alert]="report.status === 'Failed'"
+                >
+                  <th scope="row">{{ report.startedAt | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC' }}</th>
+                  <td>{{ report.status }}</td>
+                  <td class="numeric">{{ report.invoicesChecked }}</td>
+                  <td class="numeric">{{ report.deliveriesChecked }}</td>
+                  <td class="numeric">{{ report.settlementLinesChecked }}</td>
+                  <td class="numeric">{{ report.documentsChecked }}</td>
+                  <td class="numeric">{{ report.leftoverCount }}</td>
+                  <td>
+                    <button
+                      matButton
+                      type="button"
+                      [attr.aria-pressed]="report.id === selectedId()"
+                      [attr.aria-label]="'Show leftovers of the run started ' + (report.startedAt | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC')"
+                      (click)="select(report)"
+                    >
+                      Show leftovers
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      @if (selectedId()) {
+        <div class="reconciliation__heading-row">
+          <h2 id="leftovers-heading">
+            @if (detail(); as current) {
+              Run started {{ current.startedAt | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC' }} UTC
+            } @else {
+              Selected run
+            }
+          </h2>
+          <button matButton type="button" (click)="close()">Close</button>
+        </div>
+
+        @if (detailError()) {
+          <div class="reconciliation__message" role="alert">
+            <p>The report could not be loaded.</p>
+            <button matButton="outlined" type="button" (click)="retryDetail()">Try again</button>
+          </div>
+        } @else {
+          @if (detail(); as current) {
+            <p class="reconciliation__run">Run id {{ current.runId }}</p>
+            @switch (current.status) {
+              @case ('Failed') {
+                <p class="reconciliation__error reconciliation__failure">
+                  This run failed. {{ current.failureReason ?? 'No reason was recorded.' }}
+                </p>
+              }
+              @case ('Running') {
+                <p class="reconciliation__message">This run is not finished. Refresh to see its result.</p>
+              }
+              @case ('Completed') {
+                <p class="reconciliation__message">
+                  Finished {{ current.completedAt | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC' }} UTC.
+                </p>
+              }
+            }
+
+            @if (current.leftovers.length === 0) {
+              @if (current.status === 'Completed') {
+                <p class="reconciliation__message reconciliation__empty">
+                  Nothing is left over. Every settlement, delivery and invoice agrees.
+                </p>
+              }
+            } @else {
+              <div class="reconciliation__scroll">
+                <table class="reconciliation__table reconciliation__table--leftovers">
+                  <caption>
+                    {{ current.leftovers.length }} leftover(s), grouped by kind
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">What is left over</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Detail</th>
+                      <th scope="col">Who acts</th>
+                    </tr>
+                  </thead>
+                  @for (group of groups(); track group.kind) {
+                    <tbody>
+                      @for (leftover of group.leftovers; track $index) {
+                        <tr>
+                          <th scope="row">{{ group.label }}</th>
+                          <td class="reconciliation__reference">{{ leftover.reference }}</td>
+                          <td>{{ leftover.detail }}</td>
+                          <td>{{ group.whoActs }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  }
+                </table>
+              </div>
+            }
+          } @else {
+            <mat-progress-bar mode="indeterminate" aria-label="Loading the report" />
+          }
+        }
+      }
+    }
+  }
+</section>

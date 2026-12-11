@@ -14,8 +14,14 @@ namespace SettleDesk.Workers.Extract;
 /// <summary>Composition root of the extract worker. Configuration comes from environment variables only.</summary>
 public static class Startup
 {
-    public static ServiceProvider BuildServices() =>
-        BuildServices(new ConfigurationBuilder().AddEnvironmentVariables().Build());
+    public static ServiceProvider BuildServices()
+    {
+        // In AWS the Claude key comes from SSM Parameter Store (Secrets:SsmPrefix). Locally
+        // the prefix is empty and nothing is read.
+        var environment = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        var secrets = SettleDesk.Infrastructure.Configuration.SsmSecrets.LoadAsync(environment).GetAwaiter().GetResult();
+        return BuildServices(new ConfigurationBuilder().AddEnvironmentVariables().AddInMemoryCollection(secrets).Build());
+    }
 
     public static ServiceProvider BuildServices(IConfiguration configuration)
     {

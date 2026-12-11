@@ -179,6 +179,54 @@ The endpoints behind those pages, all for the role Operator:
 answers `"alreadyRun": true`, so a double click or a retry after a timeout cannot run a
 redrive or a rerun twice.
 
+### The nightly reconciliation
+
+Every night at 06:00 UTC, EventBridge Scheduler starts a Step Functions state machine
+([infra/statemachine/reconcile.asl.json](infra/statemachine/reconcile.asl.json)). It runs
+the reconcile function twice: `Reconcile` compares invoices, settlement lines, deliveries
+and the document ledger and saves what it found, `Report` makes the report final. Each step
+is retried twice; a run that still fails records why before it ends as failed.
+
+The report lists the leftovers that still need a person:
+
+| Leftover | Meaning |
+| --- | --- |
+| Held invoice | On hold with open discrepancies |
+| Unreleased invoice | Matched, and nobody released it within 48 hours |
+| Released without settlement line | Released, and no settlement line was written |
+| Settlement line mismatch | The line's amount, quantity or currency differs from its invoice |
+| Orphan settlement line | The line's invoice does not exist or is not released |
+| Delivered, not invoiced | A delivery arrived and no invoice refers to it |
+| Delivery overdue | Planned arrival passed 3 days ago and nobody confirmed it |
+| Stuck document | Needs attention, or in the pipeline for more than an hour |
+
+Sign in as the analyst (`marcus@settledesk.test`) or the operator and open
+**Reconciliation**. The operator also gets **Run reconciliation now**; from a terminal that is
+`make reconcile-run`. The seeded Santos to Halifax delivery for CTR-1042 was planned for
+2026-11-18, so the first report already has one leftover.
+
+| Method and path | Role | What it does |
+| --- | --- | --- |
+| `GET /api/reconciliation/reports` | Analyst, Operator | The latest reports |
+| `GET /api/reconciliation/reports/{id}` | Analyst, Operator | One report with its leftovers |
+| `POST /api/admin/reconciliation/run` | Operator | Starts the state machine now. Header `Idempotency-Key` |
+
+## Deploy to AWS
+
+Nothing is deployed by default and nothing bills while idle; the numbers are in
+[docs/cost.md](docs/cost.md). The Terraform is in [infra/aws](infra/aws/README.md):
+CloudFront in front of a private S3 bucket and the API's Lambda function URL, SQS, DynamoDB,
+Aurora DSQL, Step Functions and EventBridge Scheduler in `ca-central-1`. No VPC, no load
+balancer, no NAT gateway, no instance.
+
+- `make tf-fmt tf-validate tf-plan` checks and plans without an AWS account.
+- `.github/workflows/ci.yml` runs on every pull request: build and tests, the four Lambda
+  packages, the offline plan with a scan for forbidden resource types, the secret scan.
+- `.github/workflows/deploy.yml` is manual, waits for an approval in the GitHub environment
+  `production` and uses OIDC; no AWS key is stored anywhere. The one-time setup is in
+  [infra/aws/README.md](infra/aws/README.md).
+- `scripts/teardown-aws.sh` removes everything again.
+
 ## Stack
 
 | Area | Choice |

@@ -4,6 +4,7 @@ using Amazon.Lambda;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.SQS;
+using Amazon.StepFunctions;
 
 namespace SettleDesk.Infrastructure.Aws;
 
@@ -37,6 +38,13 @@ internal static class AwsClientFactory
         var config = new AmazonLambdaConfig();
         Apply(config, options);
         return new AmazonLambdaClient(config);
+    }
+
+    public static IAmazonStepFunctions CreateStepFunctions(AwsOptions options)
+    {
+        var config = new AmazonStepFunctionsConfig();
+        Apply(config, options);
+        return new AmazonStepFunctionsClient(config);
     }
 
     private static void Apply(ClientConfig config, AwsOptions options)

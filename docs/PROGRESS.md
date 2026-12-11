@@ -9,8 +9,8 @@
 | 2 | Upload pipeline with S3, SQS, DLQ and Lambda | Merged 2026-12-09 | [#4](https://github.com/JorgeHCamara/SettleDesk/issues/4) | [#5](https://github.com/JorgeHCamara/SettleDesk/pull/5) |
 | 3 | Extraction providers, matching, ledger and idempotency | Merged 2026-12-09 | [#6](https://github.com/JorgeHCamara/SettleDesk/issues/6) | [#7](https://github.com/JorgeHCamara/SettleDesk/pull/7) |
 | 4 | Observability | Merged 2026-12-10 | [#8](https://github.com/JorgeHCamara/SettleDesk/issues/8) | [#11](https://github.com/JorgeHCamara/SettleDesk/pull/11) |
-| 5 | Production support lab | In progress, PR open | [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12) | [#13](https://github.com/JorgeHCamara/SettleDesk/pull/13) |
-| 6 | Nightly reconciliation, AWS IaC and CI/CD | Not started | | |
+| 5 | Production support lab | Merged 2026-12-10 | [#12](https://github.com/JorgeHCamara/SettleDesk/issues/12) | [#13](https://github.com/JorgeHCamara/SettleDesk/pull/13) |
+| 6 | Nightly reconciliation, AWS IaC and CI/CD | In progress. No `terraform apply` and no `deploy.yml` run until Jorge approves | [#14](https://github.com/JorgeHCamara/SettleDesk/issues/14) | |
 | 7 | Polish for interviews | Not started. Scope addition: the Canadian canola example, [#10](https://github.com/JorgeHCamara/SettleDesk/issues/10) | | |
 
 A phase starts only when an issue authored by JorgeHCamara says to proceed and the previous
@@ -489,6 +489,128 @@ run. The web tests needed `--cpus 4` on the container: with another project's co
 busy on the machine, three runs each lost one or more test files to "Failed to start forks
 worker" while every test that ran passed.
 
+## Phase 6: Nightly reconciliation, AWS IaC and CI/CD (2026-12-10)
+
+Authorized by issue [#14](https://github.com/JorgeHCamara/SettleDesk/issues/14). Nothing was
+applied to AWS and `deploy.yml` was never started: both wait for Jorge's approval.
+
+**Plan**
+
+Part A, local: a pure reconciler in the Domain, a runner in the Application, one reconcile
+function with the actions reconcile, report and fail, a Step Functions definition shared by
+LocalStack and AWS, a schedule and a manual trigger, and a reports page. Part B, AWS: the
+Postgres provider for Aurora DSQL, secrets from SSM, the API on Lambda, Terraform in
+`infra/aws`, the one-time OIDC bootstrap, `ci.yml`, `deploy.yml`, teardown and cost notes.
+
+**Built**
+
+- `Reconciler.FindLeftovers` (eight kinds of leftover) and `ReconciliationReport`; the
+  report is one row with its leftovers as JSON (ADR-0048).
+- `SettleDesk.Workers.Reconcile` and `infra/statemachine/reconcile.asl.json`: Reconcile,
+  then Report, each retried twice, and a catch that records the failure (ADR-0049).
+  `bootstrap.sh` creates the function, the state machine and the schedule
+  `settledesk-nightly-reconcile` (`cron(0 6 * * ? *)`).
+- `POST /api/admin/reconciliation/run` (Operator, `Idempotency-Key`), `GET
+  /api/reconciliation/reports` and `/{id}` (Analyst, Operator), `make reconcile-run`.
+- Web: **Reconciliation** page for the analyst and the operator; the operator can start a
+  run. The web app sends the token in a second header and a body hash on HTTPS (ADR-0054).
+- Postgres provider: hand-written SQL migrations with their own migrator, no foreign keys,
+  and `ReferenceGuardInterceptor`, which checks references before a save (ADR-0050, 0051).
+  Aurora DSQL through the official EF Core adapter (ADR-0052).
+- Secrets from SSM Parameter Store at start-up (ADR-0053). The API also runs on Lambda;
+  the migrate function is the same package with `SettleDesk__Mode=Migrate`.
+- Ops-exporter gauges for the latest report and four new panels on the reconciliation
+  dashboard (ADR-0060).
+- `infra/aws`: modules storage, queues, data, compute, edge, observability and budget; one
+  role per function; `infra/aws/bootstrap-oidc` (OIDC provider, deploy role, state
+  bucket); `scripts/teardown-aws.sh`; `docs/cost.md` (ADR-0055 to 0058).
+- `.github/workflows/ci.yml` and `deploy.yml` (manual, environment `production`, OIDC),
+  `scripts/package-lambdas.sh`, `scripts/check-plan.sh`, `scripts/smoke-test.sh` (ADR-0059).
+- `bootstrap.sh` takes `LAMBDA_RUNTIME` (default `dotnet10`), see the checks below.
+
+**Acceptance checks**
+
+Still no `LOCALSTACK_AUTH_TOKEN`, so LocalStack was `localstack/localstack:4.4.0` again.
+New this time: that image got `LAMBDA_RUNTIME_IMAGE_MAPPING` from `dotnet8` to
+`public.ecr.aws/lambda/dotnet:10` and the bootstrap ran with `LAMBDA_RUNTIME=dotnet8`, so
+the committed compose file and `bootstrap.sh` ran as a whole, with the functions deployed
+inside LocalStack. The two overrides (image and that mapping) were in a file outside the
+repository. Everything ran in the pinned containers; this machine has no local SDKs.
+
+| Check | Result |
+| --- | --- |
+| `dotnet build` | Passed, 0 warnings, 0 errors |
+| `dotnet test` (LocalStack 4.4.0 through `SETTLEDESK_TEST_AWS_ENDPOINT`; SQL Server and PostgreSQL 16 in Testcontainers) | Passed, 480 of 480, 0 skipped (10 m 13 s). An earlier full run had 478 of 480, see "Problems hit and fixed" |
+| `ng build`, `ng test --watch=false` | Passed; 132 of 132 in 15 files |
+| `terraform fmt -check -recursive` (1.17.3) | Exit 0 |
+| `terraform init -backend=false`, `terraform validate` | "Success! The configuration is valid." |
+| `terraform plan` offline (`offline_plan=true`, dummy credentials) | Exit 0, 74 resources to add |
+| `scripts/check-plan.sh` on `terraform show -json` | "No load balancer, NAT gateway, RDS, EC2, ECS, EKS or other always-on billable resource in the plan." |
+| `infra/aws/bootstrap-oidc`: `init -backend=false`, `validate` | "Success! The configuration is valid." |
+| `docker compose up -d` (all services) | Every service healthy; `db-migrate` and `bootstrap` exited 0. The bootstrap log ends with "created function settledesk-reconcile", "created state machine settledesk-reconcile", "created schedule settledesk-nightly-reconcile (cron(0 6 * * ? *))", "done" |
+| Triggering the state machine produces a report | `sh scripts/reconcile-run.sh`: run `manual-bc09baa2-...`, `alreadyRun: false`; `describe-execution` says `SUCCEEDED`; the report is `Completed` with 4 deliveries checked and 1 leftover (the overdue CTR-1042 delivery of the seed data) |
+| The UI shows the report | Signed in as Ana (Operator) at `http://localhost/reconciliation`: the run appears as `Completed` with its counts; "Show leftovers" opens it ("Nothing is left over. Every settlement, delivery and invoice agrees." after the Playwright flow had released INV-8841). "Run reconciliation now" answered "Reconciliation started." and a second completed run appeared after Refresh |
+| The same run id again starts nothing | Second `reconcile-run.sh` with the same key: `alreadyRun: true`, same execution ARN. A key that is not a GUID is refused with 400 |
+| Schedule | `aws scheduler get-schedule`: `ENABLED`, `cron(0 6 * * ? *)`, target the state machine |
+| `bootstrap` a second time (compose re-ran it) | Exit 0; the log shows "updated function settledesk-extract", "updated function settledesk-match", "updated schedule settledesk-nightly-reconcile", "done" |
+| Metrics | Prometheus: `settledesk_reconciliation_runs_total{outcome="completed"}` 2 (pushed by the function), `settledesk_reconciliation_leftovers` 0, `..._last_run_failed` 0, `..._last_run_age_seconds` 30 |
+| Playwright (`tests/e2e`, 1.65.2 image, fresh database), asked for in #14 | 2 passed (42.4 s): the CTR-1042 flow from upload to released INV-8841 (35.5 s) through the extract and match functions deployed in LocalStack, and the operator console and lab page. The console and `scripts/redrive-dlq.sh` now send `Idempotency-Key`; the test does not click redrive. Three earlier attempts failed, see below |
+| `sh scripts/package-lambdas.sh` (SDK container) | `api.zip` 32,675,260 bytes, `extract.zip` 32,269,278, `match.zip` 32,268,600, `reconcile.zip` 32,253,127; each holds its assembly and runtime config at the root |
+| gitleaks (full history, and the staged files) | "20 commits scanned ... no leaks found"; staged: "no leaks found" |
+| `docker compose --env-file .env.example config -q` with placeholder values for the two required variables | Exit 0 |
+| `sh -n` on every script | Passed |
+| `ci.yml` on the PR | See the PR checks; recorded in the PR body |
+
+The plan creates: 1 budget, 1 CloudFront distribution with 1 function and 2 origin access
+controls, 6 log groups, 9 alarms, 1 DSQL cluster, 3 DynamoDB tables, 7 roles with 7
+policies, 5 Lambda functions, 1 function URL, 2 event source mappings, 2 Lambda
+permissions, 2 buckets with their settings, 1 schedule, 1 state machine, 1 SNS topic with
+1 subscription, 4 queues with policy and redrive settings, 2 SSM parameters and 1 random
+id. **No ALB, NAT Gateway, RDS, EC2, ECS, EKS or VPC is in it, and nothing in it is billed
+while idle** apart from storage and the items `docs/cost.md` lists.
+
+**Not verified**
+
+- Anything that needs an AWS account: `terraform apply`, `deploy.yml`, the OIDC bootstrap,
+  the smoke tests against CloudFront, teardown. The offline plan cannot tell whether AWS
+  accepts every argument.
+- Aurora DSQL itself. The Postgres provider is tested against PostgreSQL 16 in
+  Testcontainers and the DSQL rules (no foreign keys, no sequences) by a test over the
+  SQL; the IAM token, the admin role and the endpoint name
+  `<identifier>.dsql.<region>.on.aws` are untested.
+- The API on Lambda behind CloudFront: the second authorization header, the body hash for
+  POST and PUT, and a multipart upload through it. The web spec covers the hash for JSON
+  and for a form with text fields only.
+- SSM secrets against real SSM (a stubbed client in tests) and `EmfMetrics` in AWS.
+- `docs/cost.md`: prices are from the public price lists, not from a bill. The workers'
+  EMF metrics may be more than the ten free custom metrics.
+- The pinned LocalStack image (`2026.11.2`) with the real `dotnet10` runtime: still not
+  run. What ran is the same compose file and bootstrap on 4.4.0 with the runtime mapped.
+- The nightly schedule firing by itself; only its existence and target were read back.
+- `make` targets: no GNU Make here, the commands behind them were run directly.
+- A redrive from the console or from `scripts/redrive-dlq.sh` against a running stack with
+  the `Idempotency-Key` header (Jorge's note in #14): the Playwright suite passed, but it
+  opens the console without redriving, and no lab drill was repeated in this phase.
+- The Reconciliation page was opened as the operator only, not as the analyst (the guard
+  and the menu for the analyst are covered by specs).
+
+**Decisions made:** ADR-0048 to ADR-0061 in `docs/DECISIONS.md`.
+
+**Problems hit and fixed**
+
+- `RejectionCounter` (a test helper) listened to a process-wide meter, so a test in another
+  collection could add to its count. One full run failed on that
+  (`The_same_SQS_message_twice...` counted 2). It now counts only measurements made in
+  its own async flow.
+- The payload hash treated an `ArrayBuffer` from another realm as an object and hashed
+  `{}`. It now checks the tag.
+- Playwright: the first three attempts failed. Twice the upload page waited 150 s while
+  the functions inside LocalStack were still on their cold start (the documents did reach
+  `COMPLETED` later), once `npm ci` lost the network. With the functions warm and
+  `SETTLEDESK_PIPELINE_TIMEOUT_MS=600000` the suite passed in 42 s (ADR-0061).
+- Docker Desktop stopped several times under load on this machine; runs it killed were
+  repeated and only complete runs are reported.
+
 ## Open issues
 
 - **LocalStack with the pinned image is unverified** (see Phase 2, "Not verified"). After
@@ -511,12 +633,19 @@ worker" while every test that ran passed.
 - The Claude extractor has only run against a stubbed HTTP handler.
 - An upload that fails at S3 leaves a `RECEIVED` document behind (ADR-0018).
 - **Local tooling missing on Jorge's machine:** .NET 10 SDK, Node `^22.22.3` or
-  `^24.15.0`, Terraform (Phase 6), gitleaks and GNU Make (optional). Everything so far
-  runs through Docker.
+  `^24.15.0`, Terraform, gitleaks and GNU Make (optional). Everything so far runs through
+  Docker.
 - The Playwright tests need a running stack and a fresh database, so they are not part of
-  `make verify`; CI for them comes with Phase 6.
-- The Postgres provider and its migration set arrive in Phase 6 (ADR-0010).
-- The secret scan is an opt-in pre-commit hook until `ci.yml` in Phase 6.
+  `make verify` or of `ci.yml` (ADR-0059). On a slow machine set
+  `SETTLEDESK_PIPELINE_TIMEOUT_MS`.
+- **Waiting for Jorge:** approval before `terraform apply` or `deploy.yml`. Before the
+  first deploy: apply `infra/aws/bootstrap-oidc` once, create the `production` environment
+  with a required reviewer, and set the repository variables listed in `infra/aws/README.md`.
+- Nothing in `infra/aws` has met a real AWS account, and Aurora DSQL has not been used
+  (Phase 6, "Not verified").
+- Without a LocalStack token the whole stack can now run on LocalStack 4.4.0 with
+  `LAMBDA_RUNTIME=dotnet8` and an image mapping (ADR-0061); the pinned image is still
+  unverified.
 
 ## How to resume
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Amazon.AuroraDsql.EntityFrameworkCore.Extensions;
 using Anthropic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -9,6 +10,7 @@ using SettleDesk.Application.Extraction;
 using SettleDesk.Application.Lab;
 using SettleDesk.Application.Operations;
 using SettleDesk.Application.Processing;
+using SettleDesk.Application.Reconciliation;
 using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Submissions;
 using SettleDesk.Application.Trade;
@@ -16,6 +18,7 @@ using SettleDesk.Domain.Settlement;
 using SettleDesk.Infrastructure.Aws;
 using SettleDesk.Infrastructure.Extraction;
 using SettleDesk.Infrastructure.Persistence;
+using SettleDesk.Infrastructure.Persistence.Postgres;
 using SettleDesk.Infrastructure.Persistence.Stores;
 using SettleDesk.Infrastructure.Security;
 
@@ -25,35 +28,38 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var providerSetting = configuration["Database:Provider"] ?? nameof(DatabaseProvider.SqlServer);
-        if (!Enum.TryParse<DatabaseProvider>(providerSetting, ignoreCase: true, out var provider))
+        var database = DatabaseOptions.FromConfiguration(configuration);
+        services.AddSingleton(database);
+        if (database.IsDsql)
         {
-            throw new InvalidOperationException(
-                $"Database:Provider '{providerSetting}' is not valid. Use SqlServer or Postgres.");
+            // Aurora DSQL: the official connector signs in with the function's IAM role (a fresh
+            // token per connection) and the official EF Core adapter drops what DSQL does not
+            // accept (isolation levels, savepoints, table locks) and retries concurrency conflicts.
+            services.AddDsqlDataSource(database.DsqlEndpoint!, dsql => dsql.Region = AwsOptions.FromConfiguration(configuration).Region);
         }
 
-        var connectionString = configuration["Database:ConnectionString"];
-        if (string.IsNullOrWhiteSpace(connectionString))
+        services.AddDbContext<SettleDeskDbContext>((provider, options) =>
         {
-            throw new InvalidOperationException("Database:ConnectionString is required.");
-        }
-
-        services.AddDbContext<SettleDeskDbContext>(options =>
-        {
-            switch (provider)
+            switch (database.Provider)
             {
                 case DatabaseProvider.SqlServer:
-                    options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
+                    options.UseSqlServer(database.ConnectionString!, sql => sql.EnableRetryOnFailure());
+                    break;
+                case DatabaseProvider.Postgres when database.IsDsql:
+                    options.UseDsql(provider);
+                    options.AddInterceptors(new ReferenceGuardInterceptor());
+                    break;
+                case DatabaseProvider.Postgres:
+                    options.UseNpgsql(database.ConnectionString!, npgsql => npgsql.EnableRetryOnFailure());
+                    options.AddInterceptors(new ReferenceGuardInterceptor());
                     break;
                 default:
-                    // The Postgres provider and its own migration set arrive with the
-                    // Aurora DSQL work in Phase 6 (docs/DECISIONS.md, ADR-0010).
-                    throw new NotSupportedException(
-                        "Database:Provider 'Postgres' is not available yet. It is added with Aurora DSQL in Phase 6.");
+                    throw new NotSupportedException($"Database:Provider '{database.Provider}' is not supported.");
             }
         });
 
         services.AddScoped<DatabaseInitializer>();
+        services.AddScoped<IReconciliationReportStore, ReconciliationReportStore>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IContractReadStore, ContractReadStore>();
         services.AddScoped<IDeliveryReadStore, DeliveryReadStore>();
@@ -91,7 +97,11 @@ public static class DependencyInjection
         services.AddSingleton<IIdempotencyStore, DynamoDbIdempotencyStore>();
         services.AddSingleton<IExtractionPublisher, SqsExtractionPublisher>();
         services.AddSingleton<IQueueStatistics, SqsQueueStatistics>();
-        services.AddSingleton<ILedgerStatistics, DynamoDbLedgerStatistics>();
+        services.AddSingleton<DynamoDbLedgerStatistics>();
+        services.AddSingleton<ILedgerStatistics>(provider => provider.GetRequiredService<DynamoDbLedgerStatistics>());
+        services.AddSingleton<ILedgerScan>(provider => provider.GetRequiredService<DynamoDbLedgerStatistics>());
+        services.AddSingleton(_ => AwsClientFactory.CreateStepFunctions(options));
+        services.AddSingleton<IReconciliationTrigger, StepFunctionsReconciliationTrigger>();
         services.AddSingleton<IPipelineQueues, SqsPipelineQueues>();
 
         if (LabEnabled(configuration))
@@ -103,6 +113,16 @@ public static class DependencyInjection
             services.AddSingleton<IConsumerControl, LambdaConsumerControl>();
         }
 
+        return services;
+    }
+
+    /// <summary>
+    /// What the reconcile function needs on top of <see cref="AddInfrastructure"/> and
+    /// <see cref="AddPipelineInfrastructure"/>: the reader of everything a run compares.
+    /// </summary>
+    public static IServiceCollection AddReconciliationSource(this IServiceCollection services)
+    {
+        services.AddScoped<IReconciliationSource, ReconciliationSource>();
         return services;
     }
 

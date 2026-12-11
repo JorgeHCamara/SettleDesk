@@ -1,0 +1,17 @@
+# Example values. Only budget_email has no default.
+# Pass real values with -var or TF_VAR_ variables (the deploy workflow does). If you copy
+# this file to terraform.tfvars, do not commit it: .gitignore does not cover that name.
+
+budget_email = "owner@example.com"
+
+# name_prefix                 = "settledesk"
+# aws_region                  = "ca-central-1"
+# budget_limit_usd            = 5
+# lambda_package_dir          = "../../artifacts/lambda"
+# extraction_provider         = "Deterministic"
+# worker_reserved_concurrency = 2 # -1 on a new account with a low concurrency quota
+# log_retention_days          = 7
+# reconcile_schedule          = "cron(0 6 * * ? *)"
+# dsql_deletion_protection    = false
+# extra_alarms                = false
+# offline_plan                = false

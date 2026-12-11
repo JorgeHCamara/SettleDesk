@@ -87,6 +87,9 @@ docker compose up --build # the local stack, needs .env
 cd web && npm ci && npx ng build
 cd web && npx ng test --watch=false
 make e2e-docker           # Playwright (tests/e2e) against the running stack; needs a fresh database
+make reconcile-run        # start the reconciliation state machine now and list the reports
+make package-lambdas-docker # the four Lambda zips into artifacts/lambda
+make tf-fmt tf-validate tf-plan # Terraform in a pinned container; the plan is offline and changes nothing
 make lab-status           # the support lab: see `make help` for the lab-* targets, docs/runbooks for what to do
 make secrets-scan         # gitleaks over the full history
 make verify               # all of the above in pinned containers, no local SDKs needed
