@@ -1,12 +1,16 @@
 # SettleDesk: project rules for Claude Code
 
 SettleDesk is a trade settlement and document reconciliation desk, built as a portfolio
-project for Jorge Camara. All data is invented. The running example is a coffee shipment
-from Santos to Halifax: broker Priya Nair (Northshore Brokerage) uploads a bill of lading,
-commercial invoice INV-8841 (CAD 48,250.00) and a packing list for contract CTR-1042;
-shipper ops Sofia (Harbour and Grain Co.) confirms 392 of 400 bags; analyst Marcus resolves
-the quantity mismatch; operator Ana practises incident INC-017 (corrupt PDF in the DLQ).
-Use these names in seed data, tests and docs.
+project for Jorge Camara. All data is invented. The running example is a rail shipment of
+No. 1 Canada canola from Moose Jaw, Saskatchewan to the Port of Vancouver under contract
+CTR-1042 (400 tonnes at CAD 720.00 per tonne, dockage allowance 1.0 percent): broker Priya
+Nair (Northshore Grain Brokerage) uploads a bill of lading, commercial invoice INV-8841
+(CAD 288,000.00) and a packing list from the seller, Wascana Plains Grain Co-operative;
+shipper ops Sofia (Harbour and Grain Terminals Ltd.) confirms the unload with 2.5 percent
+dockage; analyst Marcus resolves the `QualityAdjustment` (CAD -10.80 per tonne) and
+releases the invoice. The second scenario is a quantity mismatch: 392 of 400 tonnes.
+Operator Ana practises incident INC-017 (corrupt PDF in the DLQ). The carrier is Bluewater
+Rail Logistics. Use these names in seed data, tests and docs.
 
 ## How to work
 

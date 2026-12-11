@@ -20,21 +20,24 @@ public class MigrationAndSeedTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Seed_contains_contract_CTR_1042_worth_48250_CAD()
+    public async Task Seed_contains_contract_CTR_1042_worth_288000_CAD()
     {
         await using var db = sql.CreateContext();
 
         var contract = await db.Contracts.SingleAsync(c => c.Reference == SeedData.Ctr1042Reference, TestContext.Current.CancellationToken);
 
         contract.Quantity.Should().Be(400m);
-        contract.Unit.Should().Be("bag");
+        contract.Unit.Should().Be("tonne");
         contract.Currency.Should().Be("CAD");
-        contract.TotalValue.Should().Be(48_250.00m);
+        contract.TotalValue.Should().Be(288_000.00m);
         contract.BuyerId.Should().Be(SeedData.HarbourAndGrainId);
+        contract.UnitPrice.Should().Be(720.00m);
+        contract.Grade.Should().Be("No. 1 Canada");
+        contract.DockageAllowancePercent.Should().Be(1.0m);
     }
 
     [Fact]
-    public async Task Seed_contains_a_pending_santos_to_halifax_delivery_for_CTR_1042()
+    public async Task Seed_contains_a_pending_Moose_Jaw_to_Vancouver_delivery_for_CTR_1042()
     {
         await using var db = sql.CreateContext();
 
@@ -42,8 +45,10 @@ public class MigrationAndSeedTests(SqlServerFixture sql)
 
         delivery.Status.Should().Be(DeliveryStatus.Pending);
         delivery.PlannedQuantity.Should().Be(400m);
-        delivery.OriginPort.Should().Be("Santos");
-        delivery.DestinationPort.Should().Be("Halifax");
+        delivery.OriginPort.Should().Be("Moose Jaw");
+        delivery.DestinationPort.Should().Be("Vancouver");
+        delivery.RealizedGrade.Should().BeNull();
+        delivery.RealizedDockagePercent.Should().BeNull();
     }
 
     [Fact]
@@ -55,7 +60,7 @@ public class MigrationAndSeedTests(SqlServerFixture sql)
         var counterparties = await db.Counterparties.Select(c => c.Name).ToListAsync(TestContext.Current.CancellationToken);
 
         roles.Should().BeEquivalentTo(Enum.GetValues<UserRole>());
-        counterparties.Should().Contain(["Northshore Brokerage", "Harbour and Grain Co."]);
+        counterparties.Should().Contain(["Northshore Grain Brokerage", "Harbour and Grain Terminals Ltd."]);
     }
 
     [Fact]
@@ -72,7 +77,7 @@ public class MigrationAndSeedTests(SqlServerFixture sql)
     public async Task Sql_server_rejects_a_contract_whose_counterparties_do_not_exist()
     {
         await using var db = sql.CreateContext();
-        db.Contracts.Add(new Contract(Guid.NewGuid(), "CTR-9999", "Ghost cargo", 1m, "bag", 1m, "CAD", "FOB",
+        db.Contracts.Add(new Contract(Guid.NewGuid(), "CTR-9999", "Ghost cargo", 1m, "tonne", 1m, "CAD", "FOB",
             Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1)));
 
         var act = () => db.SaveChangesAsync();
@@ -84,8 +89,8 @@ public class MigrationAndSeedTests(SqlServerFixture sql)
     public async Task Contract_references_are_unique()
     {
         await using var db = sql.CreateContext();
-        db.Contracts.Add(new Contract(Guid.NewGuid(), SeedData.Ctr1042Reference, "Duplicate", 1m, "bag", 1m, "CAD", "FOB",
-            SeedData.SantosCoffeeId, SeedData.HarbourAndGrainId, new DateOnly(2026, 1, 1)));
+        db.Contracts.Add(new Contract(Guid.NewGuid(), SeedData.Ctr1042Reference, "Duplicate", 1m, "tonne", 1m, "CAD", "FOB",
+            SeedData.WascanaPlainsId, SeedData.HarbourAndGrainId, new DateOnly(2026, 1, 1)));
 
         var act = () => db.SaveChangesAsync();
 

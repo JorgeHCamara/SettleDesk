@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { POLL_INTERVAL_MS } from '../../core/documents.service';
-import { trackedDocument } from '../../core/documents.service.spec';
+import { trackedDocument } from '../../testing/fixtures';
 import { DocumentReview } from './document-review';
 
 const URL = '/api/documents/d0c5e7a1-0000-4000-8000-000000000001';
@@ -55,18 +55,18 @@ describe('DocumentReview', () => {
           documentType: 'CommercialInvoice',
           documentReference: 'INV-8841',
           contractReference: 'CTR-1042',
-          parties: { seller: 'Santos Coffee Exporters Ltda', buyer: 'Harbour and Grain Co.', broker: 'Northshore Brokerage', carrier: null },
-          commodity: 'Green coffee, Santos NY 2/3',
+          parties: { seller: 'Wascana Plains Grain Co-operative', buyer: 'Harbour and Grain Terminals Ltd.', broker: 'Northshore Grain Brokerage', carrier: null },
+          commodity: 'Canola, No. 1 Canada',
           quantity: 400,
-          quantityUnit: 'bag',
+          quantityUnit: 'tonne',
           grossWeightKg: null,
           netWeightKg: null,
           currency: 'CAD',
-          unitPrice: 120.625,
-          totalAmount: 48250,
+          unitPrice: 720.00,
+          totalAmount: 288000,
           documentDate: '2026-10-22',
-          portOfLoading: 'Santos',
-          portOfDischarge: 'Halifax',
+          portOfLoading: 'Moose Jaw',
+          portOfDischarge: 'Vancouver',
         },
       }),
     );
@@ -82,10 +82,10 @@ describe('DocumentReview', () => {
       'Document type': 'Commercial invoice',
       'Document reference': 'INV-8841',
       'Contract reference': 'CTR-1042',
-      'Total amount': 'CAD 48,250.00',
-      'Unit price': 'CAD 120.625',
-      Quantity: '400 bags',
-      Buyer: 'Harbour and Grain Co.',
+      'Total amount': 'CAD 288,000.00',
+      'Unit price': 'CAD 720.00',
+      Quantity: '400 tonnes',
+      Buyer: 'Harbour and Grain Terminals Ltd.',
     });
     expect(fields['Carrier']).toBeUndefined();
     expect(fields['Gross weight']).toBeUndefined();

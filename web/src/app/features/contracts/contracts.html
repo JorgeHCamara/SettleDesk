@@ -37,6 +37,18 @@
                 {{ contract.totalValue | currency: contract.currency : 'code' : '1.2-2' }}
               </td>
             </ng-container>
+            <ng-container matColumnDef="quality">
+              <th mat-header-cell *matHeaderCellDef scope="col">Quality terms</th>
+              <td mat-cell *matCellDef="let contract">
+                @if (contract.grade !== null || contract.dockageAllowancePercent !== null) {
+                  {{ contract.grade ?? 'Any grade' }}@if (contract.dockageAllowancePercent !== null) {
+                    <span>, dockage up to {{ contract.dockageAllowancePercent | number: '1.1-2' }} %</span>
+                  }
+                } @else {
+                  <span class="contracts__none">None</span>
+                }
+              </td>
+            </ng-container>
             <ng-container matColumnDef="incoterm">
               <th mat-header-cell *matHeaderCellDef scope="col">Incoterm</th>
               <td mat-cell *matCellDef="let contract">{{ contract.incoterm }}</td>

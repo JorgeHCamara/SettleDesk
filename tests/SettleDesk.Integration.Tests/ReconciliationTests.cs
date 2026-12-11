@@ -150,7 +150,7 @@ public sealed class ReconciliationTests(SqlServerFixture sql) : IAsyncLifetime
         report!.LeftoverCount.Should().Be(report.Leftovers.Count);
         report.Leftovers.Should().Contain(leftover =>
             leftover.Kind == "DeliveryOverdue" && leftover.Reference == "CTR-1042",
-            "the seeded Santos to Halifax delivery was planned for 2026-11-18 and nobody confirmed it");
+            "the seeded Moose Jaw to Vancouver delivery was planned for 2026-11-18 and nobody confirmed it");
         report.Leftovers.Should().ContainSingle(leftover => leftover.Kind == "StuckDocument")
             .Which.EntityId.Should().Be(stuck);
     }

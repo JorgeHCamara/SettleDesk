@@ -24,7 +24,7 @@ Ana removed the cause of the timeout and redrove the queue. The three good docum
 
 - 3 business documents of 1 submission were delayed. Uploaded at 06:49:40, completed at 07:01:38: 11 minutes 58 seconds instead of the usual few seconds.
 - 1 corrupt document was never going to be processed. It is quarantined and the uploader has to send a readable copy.
-- No invoice was created twice and none was lost. The database holds one `INV-8841` (CAD 48,250.00, 400 bag, contract CTR-1042, status Matched).
+- No invoice was created twice and none was lost. The database holds one `INV-8841` (CAD 288,000.00, 400 tonne, contract CTR-1042, status Matched).
 - The settlement desk showed nothing for CTR-1042 during those 12 minutes.
 
 ## Timeline (UTC, 2026-12-10)
@@ -90,7 +90,7 @@ Two causes, one behind the other.
 | 1 | RB-002: add the cases "no error, status `EXTRACTING` or `RECEIVED`" and "Timeout on everything: redrive and judge what comes back". | Ana | Done in the Phase 5 PR. |
 | 2 | Extract and match functions: stop taking the next message of a batch when too little time is left, and report it back to the queue, so one slow document cannot get the function killed with others in flight. | Engineering | Done in the Phase 5 PR after the drill (`InvocationBudget`): a message is started only with 3 s or more of the invocation left. Covered by tests; the drill was not repeated with it. |
 | 3 | Shorten Grafana's start on a new volume, or document the wait in the README, so the first minutes after `make up` are not blind. | Engineering | Open |
-| 4 | Ask Northshore Brokerage for a readable copy of the quarantined file. In the drill the file came from the lab script, so there is nobody to ask. | Ana | Not applicable to the drill |
+| 4 | Ask Northshore Grain Brokerage for a readable copy of the quarantined file. In the drill the file came from the lab script, so there is nobody to ask. | Ana | Not applicable to the drill |
 | 5 | Decide whether a document left at `EXTRACTING` with its message in a dead-letter queue should be shown as **Needs attention** on the upload page. | Marcus | Open |
 
 ## Note on the drill environment

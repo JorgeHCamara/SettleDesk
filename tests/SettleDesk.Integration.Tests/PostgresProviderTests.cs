@@ -39,7 +39,7 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
         second.Should().BeEmpty("the fixture already applied every script");
         var versions = await db.Database.SqlQueryRaw<string>("""SELECT "Version" AS "Value" FROM schema_migrations""").ToListAsync(Ct);
         versions.Should().BeEquivalentTo(PostgresSchemaMigrator.ReadScripts().Select(script => script.Version));
-        versions.Should().Contain(["0001_initial_schema", "0002_reconciliation_reports"]);
+        versions.Should().Contain(["0001_initial_schema", "0002_reconciliation_reports", "0003_quality_terms"]);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
         var contract = await db.Contracts.SingleAsync(c => c.Reference == SeedData.Ctr1042Reference, Ct);
         var delivery = await db.Deliveries.SingleAsync(d => d.ContractId == SeedData.Ctr1042Id, Ct);
 
-        contract.TotalValue.Should().Be(48_250.00m);
+        contract.TotalValue.Should().Be(288_000.00m);
         contract.ContractDate.Should().Be(new DateOnly(2026, 9, 14));
         delivery.Status.Should().Be(DeliveryStatus.Pending);
         (await db.Users.CountAsync(Ct)).Should().Be(5);
@@ -109,7 +109,7 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
     public async Task A_row_that_points_at_nothing_is_refused_by_the_application()
     {
         await using var db = postgres.CreateContext();
-        db.Deliveries.Add(new Delivery(Guid.NewGuid(), Guid.NewGuid(), 10m, "Santos", "Halifax", new DateOnly(2027, 1, 5)));
+        db.Deliveries.Add(new Delivery(Guid.NewGuid(), Guid.NewGuid(), 10m, "Moose Jaw", "Vancouver", new DateOnly(2027, 1, 5)));
 
         var act = () => db.SaveChangesAsync(Ct);
 
@@ -127,7 +127,7 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
         await using (var unguarded = new SettleDeskDbContext(
             new DbContextOptionsBuilder<SettleDeskDbContext>().UseNpgsql(postgres.ConnectionString).Options))
         {
-            unguarded.Deliveries.Add(new Delivery(orphanId, Guid.NewGuid(), 10m, "Santos", "Halifax", new DateOnly(2027, 1, 5)));
+            unguarded.Deliveries.Add(new Delivery(orphanId, Guid.NewGuid(), 10m, "Moose Jaw", "Vancouver", new DateOnly(2027, 1, 5)));
             await unguarded.SaveChangesAsync(Ct);
         }
 
@@ -140,7 +140,7 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
     {
         await using var db = postgres.CreateContext();
         var deliveryId = Guid.NewGuid();
-        db.Deliveries.Add(new Delivery(deliveryId, SeedData.Ctr1042Id, 10m, "Santos", "Halifax", new DateOnly(2027, 1, 5)));
+        db.Deliveries.Add(new Delivery(deliveryId, SeedData.Ctr1042Id, 10m, "Moose Jaw", "Vancouver", new DateOnly(2027, 1, 5)));
 
         await db.SaveChangesAsync(Ct);
 
@@ -180,11 +180,11 @@ public sealed class PostgresProviderTests(PostgresFixture postgres)
     {
         var runId = $"run-{Guid.NewGuid():N}";
         var now = new DateTimeOffset(2026, 12, 10, 6, 0, 0, TimeSpan.Zero);
-        var leftover = new Leftover(LeftoverKind.HeldInvoice, "Invoice", Guid.NewGuid(), "INV-8841", "CAD 48,250.00 is on hold.");
+        var leftover = new Leftover(LeftoverKind.HeldInvoice, "Invoice", Guid.NewGuid(), "INV-8841", "CAD 288,000.00 is on hold.");
         var report = new ReconciliationReport(Guid.NewGuid(), runId, now);
         report.RecordFindings(
             new ReconciliationSnapshot(
-                [new InvoiceFact(leftover.EntityId, "INV-8841", InvoiceStatus.Held, 48_250m, 400m, "CAD", null, now, 1)], [], [], []),
+                [new InvoiceFact(leftover.EntityId, "INV-8841", InvoiceStatus.Held, 288_000m, 400m, "CAD", null, now, 1)], [], [], []),
             [leftover],
             now.AddSeconds(1));
         report.Complete(now.AddSeconds(2));

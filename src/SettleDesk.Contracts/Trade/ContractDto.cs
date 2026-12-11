@@ -12,4 +12,6 @@ public sealed record ContractDto(
     string Incoterm,
     string Seller,
     string Buyer,
-    DateOnly ContractDate);
+    DateOnly ContractDate,
+    string? Grade = null,
+    decimal? DockageAllowancePercent = null);

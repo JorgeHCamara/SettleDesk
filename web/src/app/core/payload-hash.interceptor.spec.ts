@@ -29,15 +29,15 @@ describe('hashPayload', () => {
 
   it('hashes the UTF-8 bytes of a string', async () => {
     expect(await hashPayload('abc')).toEqual({ body: 'abc', contentType: null, hash: ABC });
-    expect((await hashPayload('Café Santos')).hash).toBe(await sha256Hex(utf8('Café Santos')));
+    expect((await hashPayload('Café Moose Jaw')).hash).toBe(await sha256Hex(utf8('Café Moose Jaw')));
   });
 
   it('sends an object as its JSON text and hashes that text', async () => {
-    const payload = await hashPayload({ note: 'Sofia confirmed 392 of 400 bags.' });
+    const payload = await hashPayload({ note: 'Sofia confirmed 392 of 400 tonnes.' });
 
-    expect(payload.body).toBe('{"note":"Sofia confirmed 392 of 400 bags."}');
+    expect(payload.body).toBe('{"note":"Sofia confirmed 392 of 400 tonnes."}');
     expect(payload.contentType).toBe('application/json');
-    expect(payload.hash).toBe(await sha256Hex(utf8('{"note":"Sofia confirmed 392 of 400 bags."}')));
+    expect(payload.hash).toBe(await sha256Hex(utf8('{"note":"Sofia confirmed 392 of 400 tonnes."}')));
   });
 
   it('hashes the bytes of a Blob and of an ArrayBuffer', async () => {
@@ -126,7 +126,7 @@ describe('payloadHashInterceptor', () => {
     setUp(true);
     const form = new FormData();
     form.append('contractReference', 'CTR-1042');
-    form.append('note', 'Sofia confirmed 392 of 400 bags.');
+    form.append('note', 'Sofia confirmed 392 of 400 tonnes.');
     client.post('/api/documents', form).subscribe();
 
     const { request } = await sent('/api/documents');
@@ -140,7 +140,7 @@ describe('payloadHashInterceptor', () => {
     expect(text).toContain(`--${boundary}`);
     expect(text).toContain('CTR-1042');
     expect(text).toContain('name="note"');
-    expect(text).toContain('Sofia confirmed 392 of 400 bags.');
+    expect(text).toContain('Sofia confirmed 392 of 400 tonnes.');
     expect(request.headers.get('x-amz-content-sha256')).toBe(await sha256Hex(bytes));
   });
 

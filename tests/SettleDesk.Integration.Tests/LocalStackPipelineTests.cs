@@ -182,9 +182,9 @@ public sealed class LocalStackPipelineTests(LocalStackFixture localStack) : IAsy
             items[invoice].ExtractionResultJson!, ExtractDocumentHandler.ResultJsonOptions)!;
         extracted.DocumentReference.Should().Be("INV-8841");
         extracted.Currency.Should().Be("CAD");
-        extracted.TotalAmount.Should().Be(48_250.00m);
+        extracted.TotalAmount.Should().Be(288_000.00m);
         extracted.Quantity.Should().Be(400m);
-        extracted.QuantityUnit.Should().Be("bag");
+        extracted.QuantityUnit.Should().Be("tonne");
 
         var matchMessages = (await ReceiveAllAsync(localStack.MatchQueueUrl))
             .Select(m => JsonSerializer.Deserialize<DocumentExtractedMessage>(m.Body, ExtractDocumentHandler.ResultJsonOptions)!)

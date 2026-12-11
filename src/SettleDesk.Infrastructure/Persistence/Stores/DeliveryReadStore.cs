@@ -12,7 +12,7 @@ internal sealed class DeliveryReadStore(SettleDeskDbContext db) : IDeliveryReadS
             from delivery in db.Deliveries.AsNoTracking()
             join contract in db.Contracts.AsNoTracking() on delivery.ContractId equals contract.Id
             orderby delivery.PlannedArrival, contract.Reference
-            select new { Delivery = delivery, contract.Reference, contract.Unit })
+            select new { Delivery = delivery, contract.Reference, contract.Unit, contract.Grade, contract.DockageAllowancePercent })
             .ToListAsync(cancellationToken);
 
         return rows
@@ -27,7 +27,11 @@ internal sealed class DeliveryReadStore(SettleDeskDbContext db) : IDeliveryReadS
                 r.Delivery.OriginPort,
                 r.Delivery.DestinationPort,
                 r.Delivery.PlannedArrival,
-                r.Delivery.RealizedOn))
+                r.Delivery.RealizedOn,
+                r.Grade,
+                r.DockageAllowancePercent,
+                r.Delivery.RealizedGrade,
+                r.Delivery.RealizedDockagePercent))
             .ToList();
     }
 }

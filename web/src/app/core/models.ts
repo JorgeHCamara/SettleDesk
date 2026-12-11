@@ -26,6 +26,8 @@ export interface Contract {
   seller: string;
   buyer: string;
   contractDate: string;
+  grade: string | null;
+  dockageAllowancePercent: number | null;
 }
 
 export type DocumentStatus =
@@ -110,9 +112,13 @@ export interface Delivery {
   destinationPort: string;
   plannedArrival: string;
   realizedOn: string | null;
+  contractGrade: string | null;
+  dockageAllowancePercent: number | null;
+  realizedGrade: string | null;
+  realizedDockagePercent: number | null;
 }
 
-export type DiscrepancyType = 'QuantityMismatch' | 'AmountMismatch' | 'MissingContract';
+export type DiscrepancyType = 'QuantityMismatch' | 'AmountMismatch' | 'MissingContract' | 'QualityAdjustment';
 
 export interface Discrepancy {
   id: string;
@@ -125,6 +131,8 @@ export interface Discrepancy {
   resolutionNote: string | null;
   resolvedBy: string | null;
   resolvedAt: string | null;
+  /** For a quality adjustment: the change to the contract price per unit. Negative is a reduction. */
+  priceAdjustmentPerUnit: number | null;
 }
 
 export type InvoiceStatus = 'Draft' | 'Matched' | 'Held' | 'Released';

@@ -11,4 +11,8 @@ public sealed record DeliveryDto(
     string OriginPort,
     string DestinationPort,
     DateOnly PlannedArrival,
-    DateOnly? RealizedOn);
+    DateOnly? RealizedOn,
+    string? ContractGrade = null,
+    decimal? DockageAllowancePercent = null,
+    string? RealizedGrade = null,
+    decimal? RealizedDockagePercent = null);

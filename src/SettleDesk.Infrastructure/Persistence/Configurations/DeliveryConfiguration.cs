@@ -14,6 +14,8 @@ internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         builder.Property(d => d.Id).ValueGeneratedNever();
         builder.Property(d => d.PlannedQuantity).HasPrecision(18, 4);
         builder.Property(d => d.RealizedQuantity).HasPrecision(18, 4);
+        builder.Property(d => d.RealizedGrade).HasMaxLength(Delivery.GradeMaxLength);
+        builder.Property(d => d.RealizedDockagePercent).HasPrecision(5, 2);
         builder.Property(d => d.OriginPort).HasMaxLength(Delivery.PortMaxLength).IsRequired();
         builder.Property(d => d.DestinationPort).HasMaxLength(Delivery.PortMaxLength).IsRequired();
         builder.HasIndex(d => d.ContractId);

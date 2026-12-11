@@ -17,7 +17,7 @@ public class ReconcilerTests
         int openDiscrepancies = 0,
         DateTimeOffset? createdAt = null,
         string reference = "INV-8841") =>
-        new(Guid.NewGuid(), reference, status, 48_250.00m, 400m, "CAD", deliveryId, createdAt ?? Now.AddHours(-1), openDiscrepancies);
+        new(Guid.NewGuid(), reference, status, 288_000.00m, 400m, "CAD", deliveryId, createdAt ?? Now.AddHours(-1), openDiscrepancies);
 
     private static DeliveryFact Delivery(DeliveryStatus status, DateOnly plannedArrival, decimal? realized = null) =>
         new(Guid.NewGuid(), "CTR-1042", status, plannedArrival, 400m, realized);
@@ -57,7 +57,7 @@ public class ReconcilerTests
         leftover.Kind.Should().Be(LeftoverKind.HeldInvoice);
         leftover.EntityId.Should().Be(invoice.Id);
         leftover.Reference.Should().Be("INV-8841");
-        leftover.Detail.Should().Be("CAD 48,250.00 is on hold with 1 open discrepancy(ies).");
+        leftover.Detail.Should().Be("CAD 288,000.00 is on hold with 1 open discrepancy(ies).");
     }
 
     [Fact]
@@ -85,13 +85,13 @@ public class ReconcilerTests
     public void A_settlement_line_that_differs_from_its_invoice_is_left_over()
     {
         var invoice = Invoice(InvoiceStatus.Released);
-        var line = new SettlementLineFact(Guid.NewGuid(), invoice.Id, 47_285.00m, 392m, "CAD");
+        var line = new SettlementLineFact(Guid.NewGuid(), invoice.Id, 282_240.00m, 392m, "CAD");
 
         var leftover = Find([invoice], [line]).Should().ContainSingle().Subject;
 
         leftover.Kind.Should().Be(LeftoverKind.SettlementLineMismatch);
         leftover.EntityId.Should().Be(line.Id);
-        leftover.Detail.Should().Be("Settled CAD 47,285.00 for 392; the invoice says CAD 48,250.00 for 400.");
+        leftover.Detail.Should().Be("Settled CAD 282,240.00 for 392; the invoice says CAD 288,000.00 for 400.");
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public class ReconciliationReportTests
     private static readonly DateTimeOffset Start = new(2026, 12, 10, 6, 0, 0, TimeSpan.Zero);
 
     private static readonly ReconciliationSnapshot Snapshot = new(
-        [new InvoiceFact(Guid.NewGuid(), "INV-8841", InvoiceStatus.Held, 48_250m, 400m, "CAD", null, Start, 1)], [], [], []);
+        [new InvoiceFact(Guid.NewGuid(), "INV-8841", InvoiceStatus.Held, 288_000m, 400m, "CAD", null, Start, 1)], [], [], []);
 
     private static readonly IReadOnlyList<Leftover> Leftovers =
         [new(LeftoverKind.HeldInvoice, "Invoice", Guid.NewGuid(), "INV-8841", "On hold.")];

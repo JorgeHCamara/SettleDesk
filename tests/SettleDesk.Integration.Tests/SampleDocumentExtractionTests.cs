@@ -30,7 +30,7 @@ public sealed class SampleDocumentExtractionTests : IDisposable
             new DocumentContent("bucket", fileName, "etag", Samples.Read(fileName)), TestContext.Current.CancellationToken);
 
     [Fact]
-    public async Task The_commercial_invoice_pdf_yields_INV_8841_CAD_48250_and_400_bags()
+    public async Task The_commercial_invoice_pdf_yields_INV_8841_CAD_288000_and_400_bags()
     {
         var invoice = await ExtractAsync(Samples.CommercialInvoice);
 
@@ -41,19 +41,19 @@ public sealed class SampleDocumentExtractionTests : IDisposable
             ContractReference = "CTR-1042",
             Parties = new ExtractedParties
             {
-                Seller = "Santos Coffee Exporters Ltda",
-                Buyer = "Harbour and Grain Co.",
-                Broker = "Northshore Brokerage",
+                Seller = "Wascana Plains Grain Co-operative",
+                Buyer = "Harbour and Grain Terminals Ltd.",
+                Broker = "Northshore Grain Brokerage",
             },
-            Commodity = "Green coffee, Santos NY 2/3",
+            Commodity = "Canola, No. 1 Canada",
             Quantity = 400m,
-            QuantityUnit = "bag",
+            QuantityUnit = "tonne",
             Currency = "CAD",
-            UnitPrice = 120.625m,
-            TotalAmount = 48_250.00m,
+            UnitPrice = 720.00m,
+            TotalAmount = 288_000.00m,
             DocumentDate = new DateOnly(2026, 10, 22),
-            PortOfLoading = "Santos",
-            PortOfDischarge = "Halifax",
+            PortOfLoading = "Moose Jaw",
+            PortOfDischarge = "Vancouver",
         });
     }
 
@@ -69,19 +69,19 @@ public sealed class SampleDocumentExtractionTests : IDisposable
             ContractReference = "CTR-1042",
             Parties = new ExtractedParties
             {
-                Seller = "Santos Coffee Exporters Ltda",
-                Buyer = "Harbour and Grain Co.",
-                Broker = "Northshore Brokerage",
-                Carrier = "Bluewater Forwarding",
+                Seller = "Wascana Plains Grain Co-operative",
+                Buyer = "Harbour and Grain Terminals Ltd.",
+                Broker = "Northshore Grain Brokerage",
+                Carrier = "Bluewater Rail Logistics",
             },
-            Commodity = "Green coffee, Santos NY 2/3",
+            Commodity = "Canola, No. 1 Canada",
             Quantity = 400m,
-            QuantityUnit = "bag",
-            GrossWeightKg = 24_280.00m,
-            NetWeightKg = 24_000.00m,
+            QuantityUnit = "tonne",
+            GrossWeightKg = 526_000.00m,
+            NetWeightKg = 400_000.00m,
             DocumentDate = new DateOnly(2026, 10, 21),
-            PortOfLoading = "Santos",
-            PortOfDischarge = "Halifax",
+            PortOfLoading = "Moose Jaw",
+            PortOfDischarge = "Vancouver",
         });
     }
 
@@ -97,17 +97,17 @@ public sealed class SampleDocumentExtractionTests : IDisposable
             ContractReference = "CTR-1042",
             Parties = new ExtractedParties
             {
-                Seller = "Santos Coffee Exporters Ltda",
-                Buyer = "Harbour and Grain Co.",
+                Seller = "Wascana Plains Grain Co-operative",
+                Buyer = "Harbour and Grain Terminals Ltd.",
             },
-            Commodity = "Green coffee, Santos NY 2/3",
+            Commodity = "Canola, No. 1 Canada",
             Quantity = 400m,
-            QuantityUnit = "bag",
-            GrossWeightKg = 24_280.00m,
-            NetWeightKg = 24_000.00m,
+            QuantityUnit = "tonne",
+            GrossWeightKg = 526_000.00m,
+            NetWeightKg = 400_000.00m,
             DocumentDate = new DateOnly(2026, 10, 20),
-            PortOfLoading = "Santos",
-            PortOfDischarge = "Halifax",
+            PortOfLoading = "Moose Jaw",
+            PortOfDischarge = "Vancouver",
         });
     }
 

@@ -27,6 +27,7 @@ export class Deliveries {
     'route',
     'planned',
     'realized',
+    'quality',
     'status',
     'arrival',
     ...(this.canRealize() ? ['confirm'] : []),
@@ -37,6 +38,10 @@ export class Deliveries {
 
   /** Quantities being typed, by delivery id. A delivery not in here uses its planned quantity. */
   protected readonly quantities = signal<Record<string, string>>({});
+
+  /** Grade and dockage being typed, by delivery id. They start from the contract's terms. */
+  protected readonly grades = signal<Record<string, string>>({});
+  protected readonly dockages = signal<Record<string, string>>({});
   protected readonly busy = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
   protected readonly announcement = signal('');
@@ -65,6 +70,29 @@ export class Deliveries {
     this.quantities.update((quantities) => ({ ...quantities, [delivery.id]: value }));
   }
 
+  /** Grade and dockage are asked for only when the contract has quality terms. */
+  protected hasQualityTerms(delivery: Delivery): boolean {
+    return delivery.contractGrade !== null || delivery.dockageAllowancePercent !== null;
+  }
+
+  protected grade(delivery: Delivery): string {
+    return this.grades()[delivery.id] ?? delivery.contractGrade ?? '';
+  }
+
+  protected setGrade(delivery: Delivery, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.grades.update((grades) => ({ ...grades, [delivery.id]: value }));
+  }
+
+  protected dockage(delivery: Delivery): string {
+    return this.dockages()[delivery.id] ?? (delivery.dockageAllowancePercent === null ? '' : String(delivery.dockageAllowancePercent));
+  }
+
+  protected setDockage(delivery: Delivery, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.dockages.update((dockages) => ({ ...dockages, [delivery.id]: value }));
+  }
+
   protected confirm(delivery: Delivery): void {
     if (this.busy()) {
       return;
@@ -77,10 +105,22 @@ export class Deliveries {
       return;
     }
 
+    let quality: { grade: string | null; dockagePercent: number | null } = { grade: null, dockagePercent: null };
+    if (this.hasQualityTerms(delivery)) {
+      const typedDockage = this.dockage(delivery).trim();
+      const dockage = Number(typedDockage);
+      if (typedDockage !== '' && (!Number.isFinite(dockage) || dockage < 0 || dockage > 100)) {
+        this.actionError.set(`Enter the dockage for ${delivery.contractReference} as a percentage from 0 to 100.`);
+        return;
+      }
+
+      quality = { grade: this.grade(delivery).trim() || null, dockagePercent: typedDockage === '' ? null : dockage };
+    }
+
     this.busy.set(delivery.id);
     this.actionError.set(null);
     this.announcement.set('');
-    this.settlement.realize(delivery.id, realized).subscribe({
+    this.settlement.realize(delivery.id, realized, quality).subscribe({
       next: (updated) => {
         this.deliveries.update((deliveries) => deliveries.map((current) => (current.id === updated.id ? updated : current)));
         this.busy.set(null);

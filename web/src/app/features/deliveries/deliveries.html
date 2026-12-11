@@ -45,6 +45,24 @@
                 }
               </td>
             </ng-container>
+            <ng-container matColumnDef="quality">
+              <th mat-header-cell *matHeaderCellDef scope="col">Grade and dockage</th>
+              <td mat-cell *matCellDef="let delivery">
+                @if (delivery.realizedGrade !== null || delivery.realizedDockagePercent !== null) {
+                  {{ delivery.realizedGrade ?? 'Not graded' }}@if (delivery.realizedDockagePercent !== null) {
+                    <span>, {{ delivery.realizedDockagePercent | number: '1.1-2' }} % dockage</span>
+                  }
+                } @else if (delivery.contractGrade !== null || delivery.dockageAllowancePercent !== null) {
+                  <span class="deliveries__none">
+                    Contract: {{ delivery.contractGrade ?? 'any grade' }}@if (delivery.dockageAllowancePercent !== null) {
+                      <span>, up to {{ delivery.dockageAllowancePercent | number: '1.1-2' }} % dockage</span>
+                    }
+                  </span>
+                } @else {
+                  <span class="deliveries__none">No quality terms</span>
+                }
+              </td>
+            </ng-container>
             <ng-container matColumnDef="status">
               <th mat-header-cell *matHeaderCellDef scope="col">Status</th>
               <td mat-cell *matCellDef="let delivery">{{ delivery.status }}</td>
@@ -76,6 +94,33 @@
                       [value]="quantity(delivery)"
                       (input)="setQuantity(delivery, $event)"
                     />
+                    @if (hasQualityTerms(delivery)) {
+                      <label class="deliveries__label" [for]="'grade-' + delivery.id">
+                        Grade at unload for {{ delivery.contractReference }}
+                      </label>
+                      <input
+                        class="deliveries__grade"
+                        type="text"
+                        maxlength="50"
+                        [id]="'grade-' + delivery.id"
+                        [value]="grade(delivery)"
+                        (input)="setGrade(delivery, $event)"
+                      />
+                      <label class="deliveries__label" [for]="'dockage-' + delivery.id">
+                        Dockage percent for {{ delivery.contractReference }}
+                      </label>
+                      <input
+                        class="deliveries__quantity"
+                        type="number"
+                        inputmode="decimal"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        [id]="'dockage-' + delivery.id"
+                        [value]="dockage(delivery)"
+                        (input)="setDockage(delivery, $event)"
+                      />
+                    }
                     <button matButton="outlined" type="button" [disabled]="busy() !== null" (click)="confirm(delivery)">
                       Confirm
                     </button>

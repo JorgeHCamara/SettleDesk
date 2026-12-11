@@ -1107,3 +1107,71 @@ test reads `SETTLEDESK_PIPELINE_TIMEOUT_MS` (default 150000).
 **Consequences.** The committed defaults are unchanged. The checks of Phase 6 ran the
 committed compose file and bootstrap as a whole for the first time, but still not on the
 pinned image.
+
+## ADR-0062: The running example is Canadian canola, with grade, dockage and `QualityAdjustment`
+
+**Context.** Issue #10 asks for a Canadian agribusiness example: No. 1 Canada canola shipped
+by rail from a Saskatchewan elevator to a terminal at the Port of Vancouver, priced in CAD
+per tonne, with grade and dockage on the delivery and a `QualityAdjustment` discrepancy.
+The old example was 400 bags of coffee from Santos to Halifax.
+
+**Decision.**
+
+- The example. Contract CTR-1042: 400 tonnes of "Canola, No. 1 Canada" at CAD 720.00 per
+  tonne (CAD 288,000.00), CPT Vancouver, grade "No. 1 Canada", dockage allowance 1.0
+  percent. Seller Wascana Plains Grain Co-operative (Moose Jaw), buyer Harbour and Grain
+  Terminals Ltd. (Vancouver), broker Northshore Grain Brokerage, carrier Bluewater Rail
+  Logistics. All companies, the train and the car numbers are invented. The people and
+  their sign-in addresses are unchanged. CTR-1043 became yellow peas; CTR-1044 (wheat) now
+  leaves from Swift Current and is otherwise
+  unchanged. Only CTR-1042 has quality terms.
+- The data. `Contract.Grade` and `Contract.DockageAllowancePercent`,
+  `Delivery.RealizedGrade` and `Delivery.RealizedDockagePercent`,
+  `Discrepancy.PriceAdjustmentPerUnit`. All five are nullable: a contract without quality
+  terms behaves as before. SQL Server migration `QualityTerms`, Postgres script
+  `0003_quality_terms.sql` (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, nullable, no
+  default, one statement each).
+- The rule (`InvoiceMatcher`). For a realized delivery, dockage above the allowance or a
+  grade other than the contract's gives one `QualityAdjustment` finding. The price
+  adjustment per unit is `-round(unit price * (dockage - allowance) / 100, 2)`: the excess
+  is not the commodity, so the price falls by that share. 2.5 percent against 1.0 at
+  CAD 720.00 is CAD -10.80 per tonne, CAD -4,320.00 on 400 tonnes. The matching tolerance
+  does not apply: an allowance already is the agreed margin. Another grade is flagged with
+  no amount, because the contract sets no price for it. Grades are compared without case
+  and punctuation.
+- The flow is the existing one: the shipper reports grade and dockage when confirming the
+  arrival (`PUT /api/deliveries/{id}/realize`, two optional fields), the invoice is
+  compared again and becomes `Held`, the analyst resolves with a note and releases.
+  Resolving does not change the invoice amount; the note records what was agreed (a credit
+  note in the example).
+- The quantity mismatch (392 of 400 tonnes) stays as the second scenario. Both can be open
+  on one invoice, because a finding type is raised once per invoice.
+- The sample documents keep their three types and file names. The bill of lading is a
+  rail bill of lading (train instead of vessel), the invoice names the grade and the
+  dockage allowance. The extractor ignores labels it does not know, so
+  `ExtractedDocument` is unchanged.
+
+**Consequences.** The dockage rule is a simplification: real contracts have discount
+schedules per grade and per grading factor, and dockage is usually deducted from the
+weight before the price is applied. The adjustment is information for the analyst and is
+not posted anywhere: the settlement line still carries the invoice amount. The drill
+records in INC-017 and RB-002 keep their times and ids, with the amounts of the new
+example. The "Port of Loading" label on the documents now holds an inland origin; the
+field name in `ExtractedDocument` was kept so stored ledger items stay readable.
+
+## ADR-0063: What "a green desk" means, and how the README is kept honest
+
+**Context.** Phase 7 must show that a fresh clone reaches a green desk by following the
+README, and that the demo script runs end to end.
+
+**Decision.** Green means: `docker compose ps` shows every long-running service healthy,
+`db-migrate` and `bootstrap` exited with 0, sign-in works at `http://localhost`, and no
+alert is firing. The measurement is taken from `docker compose up --build -d` on a fresh
+clone to the moment all of those hold. The demo script states that its 90 seconds are
+talking time and that the poison message and the alert need about eight minutes of wall
+clock, instead of shortening the alert's `for: 5m` for the sake of the demo. Screenshots
+are taken by the Playwright flow when `SETTLEDESK_SCREENSHOTS` is set, so they can be
+regenerated and never show a state the application cannot reach.
+
+**Consequences.** The measured time depends on the machine and on what Docker has cached;
+the measurement in `docs/PROGRESS.md` says which. The README does not promise a number.

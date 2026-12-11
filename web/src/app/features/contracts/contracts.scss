@@ -12,7 +12,8 @@ h1 {
   overflow-x: auto;
 }
 
-.contracts__message {
+.contracts__message,
+.contracts__none {
   color: var(--mat-sys-on-surface-variant);
 }
 

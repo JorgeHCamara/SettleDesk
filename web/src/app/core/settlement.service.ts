@@ -12,8 +12,17 @@ export class SettlementService {
   }
 
   /** The shipper confirms what arrived. Invoices of the delivery are compared again by the API. */
-  realize(deliveryId: string, realizedQuantity: number): Observable<Delivery> {
-    return this.http.put<Delivery>(`/api/deliveries/${deliveryId}/realize`, { realizedQuantity, realizedOn: null });
+  realize(
+    deliveryId: string,
+    realizedQuantity: number,
+    quality: { grade: string | null; dockagePercent: number | null } = { grade: null, dockagePercent: null },
+  ): Observable<Delivery> {
+    return this.http.put<Delivery>(`/api/deliveries/${deliveryId}/realize`, {
+      realizedQuantity,
+      realizedOn: null,
+      realizedGrade: quality.grade,
+      realizedDockagePercent: quality.dockagePercent,
+    });
   }
 
   queue(): Observable<SettlementQueue> {

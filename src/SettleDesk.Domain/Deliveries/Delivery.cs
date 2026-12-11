@@ -6,6 +6,7 @@ namespace SettleDesk.Domain.Deliveries;
 public sealed class Delivery
 {
     public const int PortMaxLength = 100;
+    public const int GradeMaxLength = 50;
 
     private Delivery()
     {
@@ -48,15 +49,28 @@ public sealed class Delivery
 
     public DateOnly? RealizedOn { get; private set; }
 
-    /// <summary>Records what actually arrived. A delivery can be realized once.</summary>
-    public void Realize(decimal realizedQuantity, DateOnly realizedOn)
+    /// <summary>The grade found at unload. Null when it was not graded.</summary>
+    public string? RealizedGrade { get; private set; }
+
+    /// <summary>Dockage found at unload, in percent of the delivered weight. Null when it was not measured.</summary>
+    public decimal? RealizedDockagePercent { get; private set; }
+
+    /// <summary>Records what actually arrived, with grade and dockage when they were assessed. A delivery can be realized once.</summary>
+    public void Realize(decimal realizedQuantity, DateOnly realizedOn, string? realizedGrade = null, decimal? realizedDockagePercent = null)
     {
         if (Status == DeliveryStatus.Realized)
         {
             throw new DomainException("Delivery is already realized.");
         }
 
+        if (realizedDockagePercent is < 0 or > 100)
+        {
+            throw new DomainException("Dockage must be between 0 and 100 percent.");
+        }
+
         RealizedQuantity = Guard.NotNegative(realizedQuantity, nameof(RealizedQuantity));
+        RealizedGrade = string.IsNullOrWhiteSpace(realizedGrade) ? null : Guard.NotBlank(realizedGrade, nameof(RealizedGrade), GradeMaxLength);
+        RealizedDockagePercent = realizedDockagePercent;
         RealizedOn = realizedOn;
         Status = DeliveryStatus.Realized;
     }

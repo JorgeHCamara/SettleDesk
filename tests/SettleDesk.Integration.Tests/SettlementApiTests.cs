@@ -28,7 +28,7 @@ namespace SettleDesk.Integration.Tests;
 
 /// <summary>
 /// The Phase 3 acceptance flow through the real API, the real matching code and SQL Server:
-/// upload, extract, match, realize 392 bags, resolve with a note, release. Object storage, the
+/// upload, extract, match, realize 392 tonnes, resolve with a note, release. Object storage, the
 /// ledger and the idempotency store are in memory here; their AWS adapters are covered by
 /// <see cref="LocalStackSettlementTests"/>. Each test gets its own database, because the flow
 /// realizes a seeded delivery.
@@ -178,7 +178,7 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         (await GetAsync<DocumentStatusDto>($"/api/documents/{documentId}", Analyst)).Status;
 
     [Fact]
-    public async Task Upload_to_settlement_matched_then_held_at_392_bags_then_resolved_with_a_note_and_released()
+    public async Task Upload_to_settlement_matched_then_held_at_392_tonnes_then_resolved_with_a_note_and_released()
     {
         using var rejections = new RejectionCounter();
         var (submission, messages) = await UploadAndExtractAsync();
@@ -194,14 +194,14 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         invoice.Should().BeEquivalentTo(new
         {
             Reference = "INV-8841",
-            IssuerName = "Santos Coffee Exporters Ltda",
+            IssuerName = "Wascana Plains Grain Co-operative",
             ContractId = SeedData.Ctr1042Id,
             ContractReference = "CTR-1042",
             DeliveryId = Ctr1042Delivery,
-            Amount = 48_250.00m,
+            Amount = 288_000.00m,
             Currency = "CAD",
             Quantity = 400m,
-            QuantityUnit = "bag",
+            QuantityUnit = "tonne",
             Status = "Matched",
         });
         invoice.Discrepancies.Should().BeEmpty();
@@ -220,7 +220,7 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         (await GetAsync<List<InvoiceDto>>("/api/invoices", Analyst)).Should().ContainSingle();
         rejections.Count(ProcessingStage.Match).Should().Be(1);
 
-        // ---- Sofia confirms 392 of 400 bags: QuantityMismatch, invoice Held. ----
+        // ---- Sofia confirms 392 of 400 tonnes: QuantityMismatch, invoice Held. ----
         using (var realized = await SendAsync(
             HttpMethod.Put, $"/api/deliveries/{Ctr1042Delivery}/realize", Shipper, new RealizeDeliveryRequest(392m, new DateOnly(2026, 11, 18))))
         {
@@ -243,9 +243,9 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         discrepancy.Should().BeEquivalentTo(new
         {
             Type = "QuantityMismatch",
-            Expected = "392 bag",
-            Actual = "400 bag",
-            Detail = "Invoice INV-8841 bills 400 bag; the realized delivery for CTR-1042 is 392.",
+            Expected = "392 tonne",
+            Actual = "400 tonne",
+            Detail = "Invoice INV-8841 bills 400 tonne; the realized delivery for CTR-1042 is 392.",
             Status = "Open",
             ResolutionNote = (string?)null,
         });
@@ -265,7 +265,7 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
             (await noNote.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("note");
         }
 
-        const string Note = "Short-shipped 8 bags; credit note CN-221 agreed with Santos Coffee.";
+        const string Note = "Short-shipped 8 tonnes; credit note CN-221 agreed with Wascana Plains.";
         using (var resolved = await SendAsync(
             HttpMethod.Post, $"/api/discrepancies/{discrepancy.Id}/resolve", Analyst, new ResolveDiscrepancyRequest(Note)))
         {
@@ -292,7 +292,7 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         await using var db = SqlServerFixture.CreateContext(_connectionString);
         (await db.SettlementLines.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken))
             .Should().ContainSingle().Which.Should().BeEquivalentTo(
-                new { InvoiceId = invoice.Id, Quantity = 400m, Amount = 48_250.00m, Currency = "CAD", DeliveryId = Ctr1042Delivery });
+                new { InvoiceId = invoice.Id, Quantity = 400m, Amount = 288_000.00m, Currency = "CAD", DeliveryId = Ctr1042Delivery });
 
         var audit = await GetAsync<List<AuditEntryDto>>("/api/audit", Operator);
         audit.Select(a => (a.Action, a.Actor)).Should().BeEquivalentTo(
@@ -319,8 +319,99 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         secondRealize.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    /// <summary>
+    /// The headline scenario of the canola example (issue #10): all 400 tonnes arrive, but with
+    /// 2.5 percent dockage against the contract's allowance of 1.0 percent.
+    /// </summary>
     [Fact]
-    public async Task An_invoice_that_arrives_after_392_bags_were_realized_is_held_at_once()
+    public async Task Dockage_of_2_5_percent_holds_the_invoice_with_a_quality_adjustment_that_the_analyst_resolves_and_releases()
+    {
+        (await GetAsync<List<ContractDto>>("/api/contracts", Broker)).Single(c => c.Reference == "CTR-1042").Should().BeEquivalentTo(
+            new { Commodity = "Canola, No. 1 Canada", Unit = "tonne", UnitPrice = 720.00m, Currency = "CAD", TotalValue = 288_000.00m, Grade = "No. 1 Canada", DockageAllowancePercent = 1.0m });
+
+        var (_, messages) = await UploadAndExtractAsync();
+        foreach (var message in messages)
+        {
+            await MatchAsync(message);
+        }
+
+        var invoice = (await GetAsync<List<InvoiceDto>>("/api/invoices", Broker)).Should().ContainSingle().Subject;
+        invoice.Status.Should().Be("Matched", "the seeded canola contract settles on the happy path until the unload says otherwise");
+
+        // ---- Sofia confirms all 400 tonnes, No. 1 Canada, with 2.5 percent dockage. ----
+        using (var realized = await SendAsync(
+            HttpMethod.Put, $"/api/deliveries/{Ctr1042Delivery}/realize", Shipper,
+            new RealizeDeliveryRequest(400m, new DateOnly(2026, 11, 18), "No. 1 Canada", 2.5m)))
+        {
+            realized.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await realized.Content.ReadFromJsonAsync<DeliveryDto>(TestContext.Current.CancellationToken)).Should().BeEquivalentTo(new
+            {
+                RealizedQuantity = 400m,
+                Status = "Realized",
+                ContractGrade = "No. 1 Canada",
+                DockageAllowancePercent = 1.0m,
+                RealizedGrade = "No. 1 Canada",
+                RealizedDockagePercent = 2.5m,
+            });
+        }
+
+        var held = (await GetAsync<SettlementQueueDto>("/api/settlement/queue", Analyst)).Held.Should().ContainSingle().Subject;
+        held.Status.Should().Be("Held");
+        var discrepancy = held.Discrepancies.Should().ContainSingle().Subject;
+        discrepancy.Should().BeEquivalentTo(new
+        {
+            Type = "QualityAdjustment",
+            Expected = "dockage up to 1 %",
+            Actual = "dockage 2.5 %",
+            Detail = "The delivery for CTR-1042 unloaded with 2.5 % dockage; the contract allows 1 %. "
+                + "The 1.5 points above the allowance change the price by CAD -10.80 per tonne, "
+                + "CAD -4,320.00 on the 400 tonne of invoice INV-8841.",
+            PriceAdjustmentPerUnit = -10.80m,
+            Status = "Open",
+        });
+        (await StatusOfAsync(invoice.DocumentId)).Should().Be("NEEDS_ATTENTION");
+
+        // ---- Marcus cannot release a held invoice; he resolves with a note, then releases. ----
+        using (var early = await SendAsync(HttpMethod.Post, $"/api/invoices/{invoice.Id}/release", Analyst))
+        {
+            early.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        const string Note = "Dockage 2.5 % confirmed by the terminal; credit note CN-305 for CAD 4,320.00 agreed with Wascana Plains.";
+        using (var resolved = await SendAsync(
+            HttpMethod.Post, $"/api/discrepancies/{discrepancy.Id}/resolve", Analyst, new ResolveDiscrepancyRequest(Note)))
+        {
+            resolved.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await resolved.Content.ReadFromJsonAsync<InvoiceDto>(TestContext.Current.CancellationToken))!.Discrepancies.Should().ContainSingle()
+                .Which.Should().BeEquivalentTo(new { Status = "Resolved", ResolutionNote = Note, ResolvedBy = Analyst, PriceAdjustmentPerUnit = -10.80m });
+        }
+
+        using (var released = await SendAsync(HttpMethod.Post, $"/api/invoices/{invoice.Id}/release", Analyst))
+        {
+            released.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await released.Content.ReadFromJsonAsync<InvoiceDto>(TestContext.Current.CancellationToken)).Should().BeEquivalentTo(
+                new { Status = "Released", ReleasedBy = Analyst });
+        }
+
+        (await StatusOfAsync(invoice.DocumentId)).Should().Be("COMPLETED");
+        var audit = await GetAsync<List<AuditEntryDto>>("/api/audit", Operator);
+        audit.Single(a => a.Action == AuditActions.DeliveryRealized).Detail.Should().Be(
+            "Realized 400 of 400 planned. Unload: grade No. 1 Canada, dockage 2.5 %.");
+        audit.Single(a => a.Action == AuditActions.DiscrepancyResolved).Detail.Should().StartWith("QualityAdjustment on INV-8841 resolved:");
+    }
+
+    [Fact]
+    public async Task The_shipper_cannot_report_dockage_outside_0_to_100_percent()
+    {
+        using var response = await SendAsync(
+            HttpMethod.Put, $"/api/deliveries/{Ctr1042Delivery}/realize", Shipper, new RealizeDeliveryRequest(400m, null, "No. 1 Canada", 140m));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("Dockage is a percentage");
+    }
+
+    [Fact]
+    public async Task An_invoice_that_arrives_after_392_tonnes_were_realized_is_held_at_once()
     {
         using (var realized = await SendAsync(
             HttpMethod.Put, $"/api/deliveries/{Ctr1042Delivery}/realize", Shipper, new RealizeDeliveryRequest(392m, null)))
@@ -352,7 +443,7 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
             await using var scope = services.CreateAsyncScope();
             var invoice = new Invoice(
                 Guid.CreateVersion7(), "INV-RACE-1", "Unknown Trading SA", null, null, null, documentId, Guid.CreateVersion7(),
-                1_000m, "CAD", 10m, "bag", now);
+                1_000m, "CAD", 10m, "tonne", now);
             invoice.ApplyFindings(
                 [new MatchFinding(DiscrepancyType.MissingContract, "a known contract", "CTR-9999", "No contract was found for invoice INV-RACE-1.")], now);
             var audit = AuditEntry.For(now, AuditEntry.MatchWorker, AuditActions.InvoiceHeld, AuditActions.InvoiceEntity, invoice.Id, "held");
@@ -383,14 +474,14 @@ public sealed class SettlementApiTests(SqlServerFixture sql) : IAsyncLifetime
         {
             await using var scope = services.CreateAsyncScope();
             var invoice = new Invoice(
-                Guid.CreateVersion7(), "INV-0001", issuerName, issuerId, null, null, documentId, Guid.CreateVersion7(), 1m, "CAD", 1m, "bag", now);
+                Guid.CreateVersion7(), "INV-0001", issuerName, issuerId, null, null, documentId, Guid.CreateVersion7(), 1m, "CAD", 1m, "tonne", now);
             return await scope.ServiceProvider.GetRequiredService<ISettlementRepository>()
                 .TryAddInvoiceAsync(invoice, [], TestContext.Current.CancellationToken);
         }
 
-        (await AddAsync(SeedData.SantosCoffeeId, "Santos Coffee Exporters Ltda")).Should().BeTrue();
+        (await AddAsync(SeedData.WascanaPlainsId, "Wascana Plains Grain Co-operative")).Should().BeTrue();
         (await AddAsync(SeedData.PrairieMillsId, "Prairie Mills Inc")).Should().BeTrue("invoice numbers are unique per counterparty only");
-        (await AddAsync(SeedData.SantosCoffeeId, "SANTOS COFFEE")).Should().BeFalse();
+        (await AddAsync(SeedData.WascanaPlainsId, "WASCANA PLAINS")).Should().BeFalse();
     }
 
     [Fact]

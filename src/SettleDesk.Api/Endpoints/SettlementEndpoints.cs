@@ -5,6 +5,7 @@ using SettleDesk.Application.Settlement;
 using SettleDesk.Application.Trade;
 using SettleDesk.Contracts.Settlement;
 using SettleDesk.Contracts.Trade;
+using SettleDesk.Domain.Deliveries;
 using SettleDesk.Domain.Users;
 
 namespace SettleDesk.Api.Endpoints;
@@ -101,12 +102,24 @@ internal static class SettlementEndpoints
             errors[nameof(request.RealizedOn)] = ["The realization date cannot be in the future."];
         }
 
+        if (request.RealizedDockagePercent is < 0 or > 100)
+        {
+            errors[nameof(request.RealizedDockagePercent)] = ["Dockage is a percentage between 0 and 100."];
+        }
+
+        if (request.RealizedGrade is { Length: > Delivery.GradeMaxLength })
+        {
+            errors[nameof(request.RealizedGrade)] = [$"The grade can have at most {Delivery.GradeMaxLength} characters."];
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
-        var result = await handler.HandleAsync(id, request.RealizedQuantity, request.RealizedOn, Actor(user), ct);
+        var result = await handler.HandleAsync(
+            id, request.RealizedQuantity, request.RealizedOn,
+            new DeliveryQuality(request.RealizedGrade, request.RealizedDockagePercent), Actor(user), ct);
         return result.Outcome switch
         {
             DeskOutcome.NotFound => NotFound("Delivery"),

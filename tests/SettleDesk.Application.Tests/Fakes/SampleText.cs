@@ -7,17 +7,19 @@ public static class SampleText
         COMMERCIAL INVOICE
         Invoice No: INV-8841
         Contract Ref: CTR-1042
-        Seller: Santos Coffee Exporters Ltda
-        Buyer: Harbour and Grain Co.
-        Broker: Northshore Brokerage
+        Seller: Wascana Plains Grain Co-operative
+        Buyer: Harbour and Grain Terminals Ltd.
+        Broker: Northshore Grain Brokerage
         Invoice Date: 2026-10-22
-        Incoterm: CIF Halifax
-        Port of Loading: Santos
-        Port of Discharge: Halifax
-        Description of Goods: Green coffee, Santos NY 2/3
-        Quantity: 400 bags
-        Unit Price: CAD 120.625
-        Total Amount: CAD 48,250.00
+        Incoterm: CPT Vancouver
+        Port of Loading: Moose Jaw
+        Port of Discharge: Vancouver
+        Description of Goods: Canola, No. 1 Canada
+        Quantity: 400 tonnes
+        Unit Price: CAD 720.00
+        Grade: No. 1 Canada
+        Dockage Allowance: 1.0 percent
+        Total Amount: CAD 288,000.00
         Payment Terms: Net 30 days from invoice date
         SettleDesk sample document. All data is invented.
         """;
@@ -26,18 +28,18 @@ public static class SampleText
         BILL OF LADING
         Document No: BL-20417
         Contract Ref: CTR-1042
-        Shipper: Santos Coffee Exporters Ltda
-        Consignee: Harbour and Grain Co.
-        Notify Party: Northshore Brokerage
-        Carrier: Bluewater Forwarding
-        Vessel: MV Atlantic Meridian, voyage 118N
-        Port of Loading: Santos
-        Port of Discharge: Halifax
+        Shipper: Wascana Plains Grain Co-operative
+        Consignee: Harbour and Grain Terminals Ltd.
+        Notify Party: Northshore Grain Brokerage
+        Carrier: Bluewater Rail Logistics
+        Train: QPR 418 West, 4 covered hopper cars
+        Port of Loading: Moose Jaw
+        Port of Discharge: Vancouver
         Shipped on Board: 2026-10-21
-        Description of Goods: Green coffee, Santos NY 2/3
-        Quantity: 400 bags
-        Gross Weight: 24,280.00 kg
-        Net Weight: 24,000.00 kg
+        Description of Goods: Canola, No. 1 Canada
+        Quantity: 400 tonnes
+        Gross Weight: 526,000.00 kg
+        Net Weight: 400,000.00 kg
         Freight: Prepaid
         """;
 
@@ -45,16 +47,16 @@ public static class SampleText
         PACKING LIST
         Packing List No: PL-5530
         Contract Ref: CTR-1042
-        Shipper: Santos Coffee Exporters Ltda
-        Consignee: Harbour and Grain Co.
+        Shipper: Wascana Plains Grain Co-operative
+        Consignee: Harbour and Grain Terminals Ltd.
         Packing Date: 2026-10-20
-        Port of Loading: Santos
-        Port of Discharge: Halifax
-        Description of Goods: Green coffee, Santos NY 2/3
-        Quantity: 400 bags
-        Packaging: 60 kg jute bags on 20 pallets
-        Gross Weight: 24,280.00 kg
-        Net Weight: 24,000.00 kg
-        Marks and Numbers: HGC / CTR-1042 / 1-400
+        Port of Loading: Moose Jaw
+        Port of Discharge: Vancouver
+        Description of Goods: Canola, No. 1 Canada
+        Quantity: 400 tonnes
+        Packaging: Bulk in 4 covered hopper cars
+        Gross Weight: 526,000.00 kg
+        Net Weight: 400,000.00 kg
+        Marks and Numbers: QPRX 418201 to 418204
         """;
 }

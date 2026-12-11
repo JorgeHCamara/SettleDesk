@@ -14,7 +14,7 @@ DOTNET_RUN     := $(DOCKER_RUN) -v settledesk-nuget:/root/.nuget/packages -v /va
 .DEFAULT_GOAL := help
 .PHONY: help hooks up-tracing build test web-install web-build web-test secrets-scan \
         build-docker test-docker web-build-docker web-test-docker verify \
-        up down reset ps logs coverage e2e e2e-docker \
+        up down reset ps logs coverage coverage-docker screenshots-docker e2e e2e-docker \
         lab-status lab-poison lab-dlq-fill lab-timeout lab-timeout-off lab-slow-sql lab-slow-sql-off \
         lab-backlog lab-backlog-off lab-duplicate lab-bad-deploy lab-bad-deploy-off lab-redrive lab-reset \
         reconcile-run package-lambdas package-lambdas-docker tf-fmt tf-validate tf-plan
@@ -67,6 +67,12 @@ build-docker: ## Build the C# .NET solution in the pinned SDK container
 
 test-docker: ## Run all C# .NET tests in the pinned SDK container
 	$(DOTNET_RUN) dotnet test
+
+coverage-docker: ## The tests with Cobertura coverage reports in TestResults/, in the pinned SDK container
+	$(DOTNET_RUN) dotnet test --coverage --coverage-output-format cobertura --results-directory TestResults
+
+screenshots-docker: ## Run the Playwright flow and write the README screenshots to docs/screenshots (fresh database)
+	$(DOCKER_RUN) -w /work/tests/e2e --add-host host.docker.internal:host-gateway -e SETTLEDESK_SCREENSHOTS=1 -e SETTLEDESK_URL=$(or $(SETTLEDESK_URL),http://host.docker.internal) -e SETTLEDESK_GRAFANA_URL=$(or $(SETTLEDESK_GRAFANA_URL),http://host.docker.internal:3000) $(PLAYWRIGHT_IMAGE) sh -c "npm ci && npx playwright test"
 
 web-build-docker: ## Install and build the Angular app in the pinned Node container
 	$(DOCKER_RUN) -w /work/web $(NODE_IMAGE) sh -c "npm ci && npx ng build"

@@ -61,6 +61,14 @@ jobs:
       - run: npm ci
       - name: Build (strict TypeScript and strict templates)
         run: npx ng build
+      - name: No spec file imports another spec file
+        # A spec imported by another spec is evaluated inside the importer, and then reports
+        # "No test suite found" on its own turn. Shared fixtures belong in src/app/testing.
+        run: |
+          if grep -rnE "from '[^']*\.spec'" src; then
+            echo 'A spec file imports another spec file. Move what is shared to src/app/testing.'
+            exit 1
+          fi
       - name: Unit tests
         run: npx ng test --watch=false
 

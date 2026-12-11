@@ -86,10 +86,10 @@ public sealed class ApiTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var ctr1042 = contracts!.Single(c => c.Reference == "CTR-1042");
-        ctr1042.TotalValue.Should().Be(48_250.00m);
+        ctr1042.TotalValue.Should().Be(288_000.00m);
         ctr1042.Currency.Should().Be("CAD");
-        ctr1042.Buyer.Should().Be("Harbour and Grain Co.");
-        ctr1042.Seller.Should().Be("Santos Coffee Exporters Ltda");
+        ctr1042.Buyer.Should().Be("Harbour and Grain Terminals Ltd.");
+        ctr1042.Seller.Should().Be("Wascana Plains Grain Co-operative");
     }
 
     [Theory]
@@ -106,7 +106,7 @@ public sealed class ApiTests : IDisposable
         var deliveries = await response.Content.ReadFromJsonAsync<List<DeliveryDto>>(TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        deliveries.Should().Contain(d => d.ContractReference == "CTR-1042" && d.Status == "Pending" && d.Unit == "bag");
+        deliveries.Should().Contain(d => d.ContractReference == "CTR-1042" && d.Status == "Pending" && d.Unit == "tonne");
     }
 
     [Theory]

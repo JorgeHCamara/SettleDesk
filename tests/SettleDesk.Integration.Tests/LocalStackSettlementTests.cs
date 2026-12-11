@@ -183,7 +183,7 @@ public sealed class LocalStackSettlementTests(LocalStackFixture localStack)
                 Reference = "INV-8841",
                 ContractId = SeedData.Ctr1042Id,
                 DocumentId = document.Id,
-                Amount = 48_250.00m,
+                Amount = 288_000.00m,
                 Currency = "CAD",
                 Quantity = 400m,
                 Status = InvoiceStatus.Matched,
